@@ -13,7 +13,7 @@ import { facilityTitle, type LabelStrings } from '@/components/map/facility-labe
 import { FreshFacilityCard } from '@/components/map/fresh-card';
 import { FreshMapFeed } from '@/components/map/fresh-feed';
 import { ShareSheet } from '@/components/share/share-sheet';
-import { facilitySharePlace } from '@/lib/share/facility-place';
+import { facilitySharePlace, facilityShareTextKey } from '@/lib/share/facility-place';
 import { siteUrl } from '@/lib/seo';
 import { shareSheetStrings } from '@/lib/share/sheet-strings';
 import { FacilityClubBlock } from '@/components/clubs/facility-club-block';
@@ -297,7 +297,7 @@ export default async function FacilityPage({
               origin: siteUrl(),
               page: `/obekt/${slug}`,
               ref: slug,
-              text: tShareSheet('textFacility', {
+              text: tShareSheet(facilityShareTextKey(facility.access), {
                 place: facilitySharePlace(facility, labels),
               }),
             })}
