@@ -79,11 +79,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ loca
                       {localizedText(campaign.blurbBg, campaign.blurbEn, locale)}
                     </p>
                   )}
-                  {campaign.partnerId !== null && (
-                    <div className="mt-3">
-                      <CampaignSponsor partnerId={campaign.partnerId} />
-                    </div>
-                  )}
+                  <CampaignSponsor partnerId={campaign.partnerId} className="mt-3" />
                 </li>
               );
             })}

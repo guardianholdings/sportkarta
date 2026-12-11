@@ -220,9 +220,7 @@ export default async function SessionsIndexPage({
 
         {/* An allowlisted strip surface (MONETISATION M1, extended 2026-12-11);
           nothing renders while the switch is off or there is no general sponsor. */}
-        <div className="mt-6">
-          <HeadlineStrip />
-        </div>
+        <HeadlineStrip className="mt-6" />
       </main>
     </AppShell>
   );

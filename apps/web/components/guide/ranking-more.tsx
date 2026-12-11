@@ -106,11 +106,7 @@ export async function RankingMore({
             </Link>
           )}
           {/* Outside the link above: the sponsor line carries a link of its own. */}
-          {campaign && campaign.partnerId !== null && (
-            <div className="mt-3">
-              <CampaignSponsor partnerId={campaign.partnerId} />
-            </div>
-          )}
+          {campaign && <CampaignSponsor partnerId={campaign.partnerId} className="mt-3" />}
           <Link
             href="/kampanii"
             className="mt-3 inline-flex items-center gap-1 text-body-sm font-semibold text-link hover:text-link-hover"

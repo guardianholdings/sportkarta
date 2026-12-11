@@ -92,28 +92,43 @@ export async function GeneralSponsors({
           <p className="max-w-md text-body-sm text-ink-soft">{t('homeLead', { count })}</p>
           {all}
         </div>
-        <ul className={cn('grid gap-x-10 gap-y-6', count > 1 && 'sm:grid-cols-2')}>
+        {/* ONE sponsor stands in a row from `sm`: a wide tile, the text beside it.
+            TWO OR THREE stand in columns with the tile above the text — beside a
+            208px tile a column of 280px left 53px for a name. On a phone every
+            form is stacked. */}
+        <ul
+          className={cn(
+            'grid gap-x-10 gap-y-8',
+            count === 2 && 'sm:grid-cols-2',
+            count >= 3 && 'sm:grid-cols-3',
+          )}
+        >
           {partners.map((partner) => {
             const blurb = partnerText(partner.blurbBg, partner.blurbEn, locale);
             return (
-              <li key={partner.id}>
-                {/* Stacked on a phone: beside a 160px tile the text had a column
-                    too narrow to read. */}
-                <Link
-                  href="/partnyori"
-                  className="group flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5"
-                >
-                  <SponsorLogo partner={partner} className="h-20 w-40 p-3 sm:h-24 sm:w-52" />
-                  <span className="min-w-0">
-                    <span className="block text-h4 font-bold text-ink group-hover:text-brand">
-                      {partnerText(partner.nameBg, partner.nameEn, locale) ?? partner.nameBg}
-                    </span>
-                    {/* No `block` here: line-clamp sets the display it needs. */}
-                    {blurb && (
-                      <span className="mt-1 line-clamp-2 text-body-sm text-ink-soft">{blurb}</span>
-                    )}
-                  </span>
-                </Link>
+              <li
+                key={partner.id}
+                className={cn(
+                  'relative flex flex-col items-start gap-3',
+                  count === 1 && 'sm:flex-row sm:items-center sm:gap-5',
+                )}
+              >
+                <SponsorLogo
+                  partner={partner}
+                  className={cn('h-20 w-40 p-3', count === 1 && 'sm:h-24 sm:w-52')}
+                />
+                <div className="min-w-0">
+                  {/* The NAME is the link, stretched over the whole item, so a
+                      screen reader hears a name and not the sponsor's whole text
+                      as the name of a link. */}
+                  <Link
+                    href="/partnyori"
+                    className="text-h4 font-bold text-ink after:absolute after:inset-0 hover:text-brand"
+                  >
+                    {partnerText(partner.nameBg, partner.nameEn, locale) ?? partner.nameBg}
+                  </Link>
+                  {blurb && <p className="mt-1 line-clamp-2 text-body-sm text-ink-soft">{blurb}</p>}
+                </div>
               </li>
             );
           })}
@@ -124,19 +139,19 @@ export async function GeneralSponsors({
 }
 
 /**
- * The logo on a white tile of a fixed size: a square mark and a wide banner
- * both sit centred in the same frame, and the page does not move when the
- * picture arrives. A sponsor without a logo is named in words alone.
+ * The logo on a white tile of a fixed size: a square mark, a wide banner and a
+ * tall one all sit centred in the same frame, and the page does not move when
+ * the picture arrives. A sponsor without a logo is named in words alone.
+ *
+ * The picture FILLS the tile's inner box and `object-contain` fits the logo
+ * inside it. A `max-height: 100%` in a grid cell did not hold a square logo: the
+ * row was auto-sized, so the percentage had nothing to resolve against and a
+ * 500×500 mark painted 182px tall over a 96px tile.
  */
 function SponsorLogo({ partner, className }: { partner: PartnerRow; className: string }) {
   if (!partner.logoPath) return null;
   return (
-    <span
-      className={cn(
-        'grid shrink-0 place-items-center rounded-lg border border-line bg-surface',
-        className,
-      )}
-    >
+    <span className={cn('block shrink-0 rounded-lg border border-line bg-surface', className)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- row-decides route
           on our own origin; a logo in a fixed tile gains nothing from next/image */}
       <img
@@ -145,7 +160,7 @@ function SponsorLogo({ partner, className }: { partner: PartnerRow; className: s
         alt=""
         loading="lazy"
         decoding="async"
-        className="max-h-full max-w-full object-contain"
+        className="block size-full object-contain"
       />
     </span>
   );

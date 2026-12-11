@@ -21,6 +21,12 @@ vi.mock('next-intl/server', () => ({
   getTranslations: () => Promise.reject(new Error('nothing to translate for an empty section')),
 }));
 vi.mock('@/i18n/navigation', () => ({ Link: () => null }));
+// The switched-on read hands the handle to `headlinePartners`, mocked below; no
+// database is opened in this file.
+vi.mock('@sportkarta/db', async (original) => ({
+  ...(await original<typeof import('@sportkarta/db')>()),
+  getDb: () => ({}),
+}));
 vi.mock('@/lib/partners', async (original) => ({
   ...(await original<typeof import('@/lib/partners')>()),
   headlinePartners: h.headlinePartners,
@@ -89,6 +95,17 @@ describe('the operator switch', () => {
     vi.stubEnv('PARTNER_STRIP_ENABLED', 'false');
     await expect(generalSponsors()).resolves.toEqual([]);
     expect(h.headlinePartners).not.toHaveBeenCalled();
+  });
+
+  it('reads the headline tier, and only it, while it is on', async () => {
+    // The rows the front page names are exactly what `headlinePartners`
+    // answers: the headline tier through the one renderability rule. A read of
+    // its own here could list a category sponsor, or a hidden one.
+    const rows = [{ id: 7, tier: 'headline' }];
+    h.headlinePartners.mockResolvedValueOnce(rows);
+    vi.stubEnv('PARTNER_STRIP_ENABLED', 'true');
+    await expect(generalSponsors()).resolves.toBe(rows);
+    expect(h.headlinePartners).toHaveBeenCalledTimes(1);
   });
 });
 

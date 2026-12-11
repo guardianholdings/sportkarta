@@ -2,6 +2,7 @@ import { getDb } from '@sportkarta/db';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { headlinePartners, partnerText, sponsorSurfacesEnabled } from '@/lib/partners';
+import { cn } from '@/lib/utils';
 
 /**
  * The "с подкрепата на" headline-partner strip (docs/MONETISATION.md M1,
@@ -37,7 +38,15 @@ import { headlinePartners, partnerText, sponsorSurfacesEnabled } from '@/lib/par
  * PageRank, and the collateral damage of getting that wrong would land on the
  * `/igrishta` SEO pages this strip sits on.
  */
-export async function HeadlineStrip() {
+export async function HeadlineStrip({
+  className,
+}: {
+  /**
+   * Spacing from the page above. Passed in rather than wrapped around the
+   * strip, so a page keeps no empty margin when the strip renders nothing.
+   */
+  className?: string;
+} = {}) {
   if (!sponsorSurfacesEnabled()) return null;
 
   const partners = (await headlinePartners(getDb())).filter((p) => p.logoPath !== null);
@@ -48,23 +57,28 @@ export async function HeadlineStrip() {
   return (
     <aside
       aria-label={t('stripLabel')}
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-4"
+      className={cn(
+        'flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-4',
+        className,
+      )}
     >
       <span className="text-caption text-text-muted">{t('stripLabel')}</span>
       {partners.map((partner) => {
         const name = partnerText(partner.nameBg, partner.nameEn, locale) ?? partner.nameBg;
         const logo = (
           /* eslint-disable-next-line @next/next/no-img-element -- row-decides
-             route on our own origin; a fixed 40px logo gains nothing from
+             route on our own origin; a fixed-size logo gains nothing from
              next/image, and the strip must not add a client-side dependency */
           <img
             src={`/api/partners/logo/${String(partner.id)}`}
             alt={name}
-            width={40}
+            width={112}
             height={40}
-            // A fixed height and the logo's own proportions: the strip shows no
-            // name, and in a 40px square a wide wordmark could not be read.
-            className="h-10 w-auto max-w-32 shrink-0 object-contain"
+            // A fixed 112×40 box with the logo fitted to its left edge. The
+            // strip shows no name, and in a 40px square a wide wordmark could
+            // not be read; a box of the logo's OWN width would be unknown until
+            // the picture arrived and would push the row when it did.
+            className="h-10 w-28 shrink-0 object-contain object-left"
           />
         );
         return partner.url ? (
