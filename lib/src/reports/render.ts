@@ -1,8 +1,14 @@
 import { toCsv } from '../csv.js';
 import { instantToWall, SOFIA_TZ } from '../recurrence/index.js';
 
-import type { ReportDefinition, ReportMetric, ReportTable } from './schema.js';
-import { allMetrics, allTables, MIN_DISCLOSED, SUPPRESSED_LABEL } from './schema.js';
+import type { ManualTable, ReportDefinition, ReportMetric, ReportTable } from './schema.js';
+import {
+  allMetrics,
+  allTables,
+  MIN_DISCLOSED,
+  placeholdersIn,
+  SUPPRESSED_LABEL,
+} from './schema.js';
 
 /**
  * Rendering a report to print-ready HTML and to annex CSV (Stage 6.2).
@@ -34,6 +40,22 @@ export interface ReportScope {
   municipalityNameBg: string | null;
   /** ISO instant the figures were computed. */
   generatedAt: string;
+  /**
+   * The sponsor a sponsor report is about; absent for every other report. The
+   * header names them in place of the territorial scope, and the filename
+   * carries the slug.
+   */
+  partner?: ReportPartner | null;
+}
+
+export interface ReportPartner {
+  slug: string;
+  nameBg: string;
+  /** The package, in Bulgarian — «Генерален спонсор», «Спонсор». */
+  tierBg: string;
+  /** `YYYY-MM-DD` civil dates of the sponsorship itself; null when open. */
+  startsOn: string | null;
+  endsOn: string | null;
 }
 
 export interface MetricValue {
@@ -121,6 +143,27 @@ function formatDay(iso: string): string {
   return sofiaDay(iso).split('-').reverse().join('.');
 }
 
+/** A civil `YYYY-MM-DD` as dd.mm.yyyy. No instant involved, so no time zone. */
+function formatCivil(day: string): string {
+  return day.split('-').reverse().join('.');
+}
+
+/** «01.12.2026 – 31.12.2027», «от 01.12.2026», «до 31.12.2027» or «без краен срок». */
+function sponsorshipTerm(partner: ReportPartner): string {
+  if (partner.startsOn && partner.endsOn) {
+    return `${formatCivil(partner.startsOn)} – ${formatCivil(partner.endsOn)}`;
+  }
+  if (partner.startsOn) return `от ${formatCivil(partner.startsOn)}`;
+  if (partner.endsOn) return `до ${formatCivil(partner.endsOn)}`;
+  return 'без краен срок';
+}
+
+/** Who or where the document is about, as one phrase for the title and the CSV. */
+function scopeLabelOf(scope: ReportScope): string {
+  if (scope.partner) return `Спонсор ${scope.partner.nameBg}`;
+  return scope.municipalityNameBg ? `Община ${scope.municipalityNameBg}` : NATIONAL_LABEL;
+}
+
 /**
  * The end of the window is stored EXCLUSIVE and printed INCLUSIVE.
  *
@@ -143,6 +186,17 @@ function endDayIso(toIso: string): string {
   return sofiaDay(new Date(new Date(toIso).getTime() - 1).toISOString());
 }
 
+/**
+ * The document tells whatever opens it that it may load and run NOTHING but
+ * its own inline CSS. Every database-sourced string is escaped on the way in;
+ * this is the second lock, for the day one is missed — a facility name typed
+ * by a member must not be able to run a script in an admin's browser, or in a
+ * ministry's, years later. A <meta> rather than a response header because the
+ * document is saved, mailed and opened from disk, and because the site-wide
+ * header would replace a route's own.
+ */
+export const DOCUMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'";
+
 const STYLE = `
   @page { size: A4; margin: 18mm 16mm; }
   * { box-sizing: border-box; }
@@ -163,6 +217,7 @@ const STYLE = `
   th { font-weight: 600; background: #f4f4f4; font-size: 9.5pt; }
   td.value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   tr { break-inside: avoid; page-break-inside: avoid; }
+  td.fill { min-width: 32mm; height: 8mm; border-bottom: 1px solid #999; }
   .note { font-size: 8.5pt; color: #666; }
   .methodology { margin-top: 8mm; }
   .methodology h2 { break-before: page; page-break-before: always; }
@@ -216,6 +271,27 @@ function tableBlock(table: ReportTable, rows: Record<string, unknown>[]): string
 <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
+/**
+ * A table whose value cells are left for the operator. `contenteditable` lets
+ * them be typed into in the browser before printing — an attribute, not a
+ * script, so the document stays self-contained. On paper they are ruled blanks.
+ * `plaintext-only`, so a number pasted from a statistics dashboard arrives as
+ * text and cannot bring that page's markup, styles or images into this one.
+ */
+function manualBlock(table: ManualTable): string {
+  const head = table.columnsBg.map((c) => `<th>${escapeHtml(c)}</th>`).join('');
+  const blanks = table.columnsBg
+    .slice(1)
+    .map(() => '<td class="fill" contenteditable="plaintext-only"></td>')
+    .join('');
+  const body = table.rowsBg
+    .map((row) => `<tr><td>${escapeHtml(row)}</td>${blanks}</tr>`)
+    .join('\n');
+  return `<section><h2>${escapeHtml(table.titleBg)}</h2>
+<p class="note">${escapeHtml(table.noteBg)}</p>
+<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`;
+}
+
 function methodology(definition: ReportDefinition): string {
   const entries = [
     ...allMetrics(definition).map(({ metric }) => ({
@@ -229,9 +305,24 @@ function methodology(definition: ReportDefinition): string {
       sql: table.sql,
     })),
   ];
+  // Each parameter is explained only where a query on the page uses it.
+  const used = new Set(entries.flatMap((entry) => placeholdersIn(entry.sql)));
+  const parameters = [
+    'параметрите <code>:from</code> и <code>:to</code> са началото и краят на периода',
+    used.has('municipality')
+      ? '<code>:municipality</code> е кодът на общината (при национален обхват остава празен)'
+      : null,
+    used.has('partner')
+      ? '<code>:partner</code> е кодът на спонсора в регистъра на партньорите'
+      : null,
+  ].filter((part): part is string => part !== null);
+  const explained =
+    parameters.length > 1
+      ? `${parameters.slice(0, -1).join(', ')}, а ${parameters.at(-1) ?? ''}`
+      : (parameters[0] ?? '');
   return `<section class="methodology">
 <h2>Методология</h2>
-<p class="note">Всеки показател по-долу е придружен от точната заявка, с която е изчислен. Заявките се изпълняват върху работната база данни; параметрите <code>:from</code> и <code>:to</code> са началото и краят на периода, а <code>:municipality</code> е кодът на общината (при национален обхват остава празен).</p>
+<p class="note">Всеки показател по-долу е придружен от точната заявка, с която е изчислен. Заявките се изпълняват върху работната база данни; ${explained}.</p>
 ${entries
   .map(
     (entry) => `<div class="method-entry">
@@ -251,9 +342,14 @@ ${entries
 export function renderReportHtml(definition: ReportDefinition, data: ReportData): string {
   const values = new Map(data.metrics.map((m) => [m.metricId, m.value]));
   const tables = new Map(data.tables.map((t) => [t.tableId, t.rows]));
-  const scopeLabel = data.scope.municipalityNameBg
-    ? `Община ${data.scope.municipalityNameBg}`
-    : NATIONAL_LABEL;
+  const scopeLabel = scopeLabelOf(data.scope);
+  const partner = data.scope.partner ?? null;
+  // A sponsor report is about a company, not a territory: its header names the
+  // sponsor, the package and the term of the sponsorship.
+  const scopeLines = partner
+    ? `<strong>Спонсор:</strong> ${escapeHtml(partner.nameBg)} (${escapeHtml(partner.tierBg)})<br>
+  <strong>Срок на спонсорството:</strong> ${escapeHtml(sponsorshipTerm(partner))}`
+    : `<strong>Обхват:</strong> ${escapeHtml(scopeLabel)}`;
 
   const body = definition.sections
     .map((section) => {
@@ -272,17 +368,20 @@ export function renderReportHtml(definition: ReportDefinition, data: ReportData)
     ? `<p class="note">Показателите, основани на данни за лица, не се оповестяват при стойност под ${String(MIN_DISCLOSED)} и се отбелязват като „${SUPPRESSED_LABEL}“. Нулевите стойности се показват винаги.</p>`
     : '';
 
+  const manual = (definition.manualTables ?? []).map(manualBlock).join('\n');
+
   return `<!doctype html>
 <html lang="bg">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${DOCUMENT_CSP}">
 <title>${escapeHtml(definition.titleBg)} — ${escapeHtml(scopeLabel)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <h1>${escapeHtml(definition.titleBg)}</h1>
 <p class="scope">
-  <strong>Обхват:</strong> ${escapeHtml(scopeLabel)}<br>
+  ${scopeLines}<br>
   <strong>Период:</strong> ${escapeHtml(formatDay(data.scope.from))} – ${escapeHtml(
     printableEnd(data.scope.to),
   )} (включително)<br>
@@ -291,6 +390,7 @@ export function renderReportHtml(definition: ReportDefinition, data: ReportData)
 <div class="preamble">${escapeHtml(definition.preambleBg)}</div>
 ${suppression}
 ${body}
+${manual}
 ${methodology(definition)}
 <footer>Данни за площадките: © OpenStreetMap contributors + POPS community (ODbL 1.0).</footer>
 </body>
@@ -314,7 +414,9 @@ ${methodology(definition)}
  */
 export function renderReportCsv(definition: ReportDefinition, data: ReportData): string {
   const values = new Map(data.metrics.map((m) => [m.metricId, m.value]));
-  const scopeLabel = data.scope.municipalityNameBg ?? NATIONAL_LABEL;
+  const scopeLabel = data.scope.partner
+    ? scopeLabelOf(data.scope)
+    : (data.scope.municipalityNameBg ?? NATIONAL_LABEL);
 
   const header = [
     'Период от',
@@ -364,7 +466,13 @@ export function renderReportCsv(definition: ReportDefinition, data: ReportData):
 
 /** Suggested filename stem, e.g. `otchet-grant-sofia-2026-04-01_2026-06-30`. */
 export function reportFilename(definition: ReportDefinition, scope: ReportScope): string {
-  const place = scope.municipalityNameBg ? 'obshtina' : 'natsionalen';
+  // A slug is [a-z0-9-] by the `partners_slug_shape` CHECK, so it is safe in a
+  // filename and in a Content-Disposition header as it stands.
+  const place = scope.partner
+    ? scope.partner.slug
+    : scope.municipalityNameBg
+      ? 'obshtina'
+      : 'natsionalen';
   // Civil Sofia days at both ends, matching what the document prints.
   return `otchet-${definition.id}-${place}-${sofiaDay(scope.from)}_${endDayIso(scope.to)}`;
 }

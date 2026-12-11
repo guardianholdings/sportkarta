@@ -5,6 +5,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { AppShell } from '@/components/shell/app-shell';
 import { organisation } from '@/lib/organisation';
 import {
+  hasSponsorPage,
   partnerText,
   publicPartners,
   sponsorSince,
@@ -99,7 +100,14 @@ function PartnerCard({
 
   return (
     <article className="rounded-card border border-line bg-surface p-4 shadow-sm">
-      {partner.url ? (
+      {/* A sponsor's card opens the sponsor's own page here, which says what
+          the support is attached to and carries the link out, marked
+          `sponsored`. Everybody else's card goes straight out, as before. */}
+      {hasSponsorPage(partner) ? (
+        <Link href={`/partnyori/${partner.slug}`} className="block hover:opacity-90">
+          {body}
+        </Link>
+      ) : partner.url ? (
         <a
           href={partner.url}
           target="_blank"

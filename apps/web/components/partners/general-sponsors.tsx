@@ -28,8 +28,9 @@ import { cn } from '@/lib/utils';
  * heading is the disclosure: it names the relationship in plain words, above
  * the name.
  *
- * The link goes to `/partnyori`, where every partnership is published with what
- * it consists of; the sponsor's own address is there, marked `sponsored`.
+ * A sponsor's name links to their own page (`/partnyori/[slug]`), which says
+ * what the support is attached to and carries the sponsor's own address,
+ * marked `sponsored`; «Всички партньори и спонсори» goes to `/partnyori`.
  */
 export async function GeneralSponsors({
   partners,
@@ -65,7 +66,7 @@ export async function GeneralSponsors({
           <ul className="flex flex-wrap items-center gap-x-6 gap-y-3">
             {partners.map((partner) => (
               <li key={partner.id}>
-                <Link href="/partnyori" className="group flex items-center gap-3">
+                <Link href={`/partnyori/${partner.slug}`} className="group flex items-center gap-3">
                   <SponsorLogo partner={partner} className="h-14 w-32 p-2" />
                   <span className="text-body font-bold text-ink group-hover:text-brand">
                     {partnerText(partner.nameBg, partner.nameEn, locale) ?? partner.nameBg}
@@ -122,7 +123,7 @@ export async function GeneralSponsors({
                       screen reader hears a name and not the sponsor's whole text
                       as the name of a link. */}
                   <Link
-                    href="/partnyori"
+                    href={`/partnyori/${partner.slug}`}
                     className="text-h4 font-bold text-ink after:absolute after:inset-0 hover:text-brand"
                   >
                     {partnerText(partner.nameBg, partner.nameEn, locale) ?? partner.nameBg}

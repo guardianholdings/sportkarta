@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { withLocalizedArea } from '@/lib/area-name';
 import { cachedOgCard, OG_MISSING } from '@/lib/og/card';
 import { OG_PALETTE } from '@/lib/og/palette';
+import { campaignSponsorName, facilitySponsorName } from '@/lib/og/sponsor-line';
 import { getFacilityBySlug } from '@/lib/public-data';
 import { occurrenceView } from '@/lib/sessions/occurrence';
 import { isUuid } from '@/lib/uuid';
@@ -72,7 +73,11 @@ export async function GET(_request: Request, { params }: { params: Params }) {
     const found = await getFacilityBySlug(slug);
     if (!found) return new Response('Not found', { status: 404 });
     // The English card names the municipality in English, like the page.
-    const facility = await withLocalizedArea(found, lang);
+    // …and names the company that has adopted the facility, as its page does.
+    const [facility, adopter] = await Promise.all([
+      withLocalizedArea(found, lang),
+      facilitySponsorName(found.id, lang),
+    ]);
     const place = facility.municipalityName ?? facility.quarter;
     return cachedOgCard({
       // A missing quarter removes the row rather than printing an empty band.
@@ -80,6 +85,8 @@ export async function GET(_request: Request, { params }: { params: Params }) {
       title: facility.name ?? tOg('facility.unnamed'),
       subtitle: facility.sportTypes.map((s) => tSport(s)).join(' · ') || null,
       wordmark,
+      supportedBy: adopter ? tOg('supportedBy', { name: adopter }) : null,
+      sponsorable: true,
       // Names a mapped place, so the credit is required.
       attribution,
       accent: OG_PALETTE.brand,
@@ -129,10 +136,13 @@ export async function GET(_request: Request, { params }: { params: Params }) {
   if (!campaign) return new Response('Not found', { status: 404 });
   const title = lang === 'en' ? (campaign.titleEn ?? campaign.titleBg) : campaign.titleBg;
   const blurb = lang === 'en' ? campaign.blurbEn : campaign.blurbBg;
+  const sponsor = await campaignSponsorName(campaign.partnerId, lang);
   return cachedOgCard({
     eyebrow: tOg('campaign.eyebrow'),
     title: title || OG_MISSING,
     subtitle: blurb ?? null,
+    supportedBy: sponsor ? tOg('supportedBy', { name: sponsor }) : null,
+    sponsorable: true,
     wordmark,
     // No map data on a campaign card, so no attribution line.
     accent: OG_PALETTE.accentDeep,

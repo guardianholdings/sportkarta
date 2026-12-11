@@ -487,6 +487,35 @@ passport pages (a corporate logo on a page about a possibly-minor member),
 hold mayors accountable is untenable),
 `/danni`, and the map page (which composes its own shell and stays clean).
 
+**A sponsor's own page (2026-12-11, sponsor packages step 2):**
+`/partnyori/[slug]` exists for the `headline` and `category` tiers only, and
+only while the row is renderable (`publicSponsor` in `apps/web/lib/partners.ts`
+embeds `PARTNER_RENDERABLE`), so it disappears with the listing. It shows what
+the support is attached to — campaigns, adopted facilities — and figures from
+the `SPONSOR_REPORT` catalogue (`lib/src/reports/sponsor.ts`): activity at what
+the sponsor supports, never an audience. There is still no impression or click
+counter; a count of people below 5 is withheld; an adoption is credited only
+for the days it was in force; and a facility is «проверено на място» only for
+a contribution made within 250 m of it, never for a desk edit. It is the page
+a sponsor links to from their own site, and the same figures feed the printed
+sponsor report. It is not in the sitemap: it is found through `/partnyori` and
+the front page, and disappears with them.
+
+**The sponsor report (2026-12-11, step 3)** is the renewal deliverable of
+§Ongoing: `/admin/otcheti` → «Отчет за спонсор», a sponsor and a period. Same
+catalogue as the page, plus the adoptions and campaigns of the period, the
+method section, and one table left EMPTY for whole-page visit totals from the
+site's own statistics. That table is the only audience figure a sponsor is
+given, and its note says it counts pages opened, never a logo seen or clicked.
+
+**Share images (2026-12-11, step 4).** A campaign's link preview and story
+image, and an adopted facility's link preview, carry «С подкрепата на X» — the
+name, no logo. A member's own images (`app/og/lichen/`) never do. An image
+of a campaign or a facility may be kept by a browser or a scraper for an
+hour, not a year (no CDN edge stores them, and the origin redraws on the next
+request after a sponsor is hidden). The site-wide preview card stays
+brand-only until the operator decides otherwise.
+
 **Tests**: i18n parity picks the new namespaces up automatically; e2e crawl
 covers the new footer-linked pages automatically; add a unit test on the
 partner-input builder and a route test asserting the logo route 404s for

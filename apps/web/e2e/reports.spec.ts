@@ -32,6 +32,17 @@ test.describe('grant report export', () => {
     expect(body).not.toContain('Брой проведени занимания');
   });
 
+  test('the sponsor report is refused to a signed-out request as well', async ({ request }) => {
+    const response = await request.get(
+      '/api/admin/otcheti?report=sponsor&partner=1&from=2026-04-01&to=2026-06-30&format=html',
+      { maxRedirects: 0 },
+    );
+    expect(response.status()).not.toBe(200);
+    const body = await response.text();
+    expect(body).not.toContain('Отчет за спонсор');
+    expect(body).not.toContain('Методология');
+  });
+
   test('the endpoint is marked never-cache and never-index', async ({ request }) => {
     // Even the refusal: a shared cache holding one municipality's annex and
     // serving it to the next request is the whole risk in one header.

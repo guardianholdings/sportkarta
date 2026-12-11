@@ -221,6 +221,7 @@ export {
   campaignBySlug,
   campaignQuarters,
   campaignStanding,
+  campaignTotals,
   closeCampaign,
   frozenResults,
   listCampaigns,
@@ -229,6 +230,7 @@ export {
 } from './campaigns.js';
 export type {
   CampaignRow,
+  CampaignTotals,
   CloseReport,
   FrozenResultRow,
   QuarterOption,
