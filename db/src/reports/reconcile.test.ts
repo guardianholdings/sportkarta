@@ -440,6 +440,34 @@ describe.skipIf(!url)('report figures against the real database', () => {
       expect(adoptions?.every((row) => typeof row.facility === 'string')).toBe(true);
       expect(await listed(sponsor, 'campaign_list')).toEqual([]);
       expect(await listed(bystander, 'adoption_list')).toEqual([]);
+
+      // A campaign of the sponsor's that overlaps the period is counted and
+      // listed, by the same rule; a draft and one that ended before it are not.
+      for (const [suffix, status, startsOn, endsOn] of [
+        ['in', 'published', '2025-09-20', '2025-10-20'],
+        ['draft', 'draft', '2025-09-20', '2025-10-20'],
+        ['before', 'published', '2025-08-01', '2025-08-31'],
+      ] as const) {
+        await client.query(
+          `INSERT INTO campaigns (slug, status, scope_kind, starts_on, ends_on, leaderboard_type,
+                                  template, rules, title_bg, partner_id)
+           VALUES ($1, $2::campaign_status, 'national', $3::date, $4::date, 'individual',
+                   'standard', $5::jsonb, $6, $7)`,
+          [
+            `rpt-campaign-${stamp}-${suffix}`,
+            status,
+            startsOn,
+            endsOn,
+            JSON.stringify({ events: [{ kind: 'facility_verified', weight: 1 }] }),
+            `Отчетна кампания ${suffix}`,
+            sponsor,
+          ],
+        );
+      }
+      expect(await listed(sponsor, 'campaign_list')).toEqual([
+        { title: 'Отчетна кампания in', starts_on: '20.09.2025', ends_on: '20.10.2025' },
+      ]);
+      expect((await valuesFor(sponsor)).get('campaigns_sponsored')).toBe(1);
     } finally {
       await client.query('ROLLBACK');
     }

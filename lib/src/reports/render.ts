@@ -186,6 +186,17 @@ function endDayIso(toIso: string): string {
   return sofiaDay(new Date(new Date(toIso).getTime() - 1).toISOString());
 }
 
+/**
+ * The document tells whatever opens it that it may load and run NOTHING but
+ * its own inline CSS. Every database-sourced string is escaped on the way in;
+ * this is the second lock, for the day one is missed — a facility name typed
+ * by a member must not be able to run a script in an admin's browser, or in a
+ * ministry's, years later. A <meta> rather than a response header because the
+ * document is saved, mailed and opened from disk, and because the site-wide
+ * header would replace a route's own.
+ */
+export const DOCUMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'";
+
 const STYLE = `
   @page { size: A4; margin: 18mm 16mm; }
   * { box-sizing: border-box; }
@@ -264,12 +275,14 @@ function tableBlock(table: ReportTable, rows: Record<string, unknown>[]): string
  * A table whose value cells are left for the operator. `contenteditable` lets
  * them be typed into in the browser before printing — an attribute, not a
  * script, so the document stays self-contained. On paper they are ruled blanks.
+ * `plaintext-only`, so a number pasted from a statistics dashboard arrives as
+ * text and cannot bring that page's markup, styles or images into this one.
  */
 function manualBlock(table: ManualTable): string {
   const head = table.columnsBg.map((c) => `<th>${escapeHtml(c)}</th>`).join('');
   const blanks = table.columnsBg
     .slice(1)
-    .map(() => '<td class="fill" contenteditable="true"></td>')
+    .map(() => '<td class="fill" contenteditable="plaintext-only"></td>')
     .join('');
   const body = table.rowsBg
     .map((row) => `<tr><td>${escapeHtml(row)}</td>${blanks}</tr>`)
@@ -361,6 +374,7 @@ export function renderReportHtml(definition: ReportDefinition, data: ReportData)
 <html lang="bg">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${DOCUMENT_CSP}">
 <title>${escapeHtml(definition.titleBg)} — ${escapeHtml(scopeLabel)}</title>
 <style>${STYLE}</style>
 </head>
@@ -452,7 +466,8 @@ export function renderReportCsv(definition: ReportDefinition, data: ReportData):
 
 /** Suggested filename stem, e.g. `otchet-grant-sofia-2026-04-01_2026-06-30`. */
 export function reportFilename(definition: ReportDefinition, scope: ReportScope): string {
-  // A slug is already [a-z0-9-] (the partner form refuses anything else).
+  // A slug is [a-z0-9-] by the `partners_slug_shape` CHECK, so it is safe in a
+  // filename and in a Content-Disposition header as it stands.
   const place = scope.partner
     ? scope.partner.slug
     : scope.municipalityNameBg

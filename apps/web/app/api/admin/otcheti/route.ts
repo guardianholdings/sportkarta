@@ -71,6 +71,9 @@ export async function GET(request: Request) {
       'Content-Disposition': `${format === 'html' ? 'inline' : 'attachment'}; filename="${rendered.filename}"`,
       'Cache-Control': 'private, no-store',
       'X-Robots-Tag': 'noindex, nofollow',
+      // No Content-Security-Policy here: next.config's site-wide header replaces
+      // one set by a route. The document carries its own, as a <meta> — see
+      // DOCUMENT_CSP in lib/src/reports/render.ts.
     },
   });
 }
