@@ -24,13 +24,25 @@ const GOOGLE =
  * number and, for the share of loads its served settings pick, sends its own
  * diagnostics to googletagmanager.com as image requests: /td (the tag's id,
  * version and experiments, and the page's host and path) and /a (the same
- * without an address, one per tag event). `?gtm_latency=1` in the address
+ * without an address, one per tag event). When the tab is hidden or left, the
+ * last /td report goes out once more as a SCRIPT request to the tag's own
+ * address with is_td=1, page address included. `?gtm_latency=1` in the address
  * turns the draw into a yes, which is how this was read on 2026-12-11. Only a
  * running gtag.js sends them, so never before a yes. Filed under `other` they
  * failed test b at random (CI, 2026-12-11): they are named here instead, and
- * held to what a hit is held to — no token, no name.
+ * held to what a hit is held to — no token, no name. None of them is let
+ * through to Google.
  */
-const TELEMETRY = /^https:\/\/www\.googletagmanager\.com\/(td|a)\?/;
+const TELEMETRY =
+  /^https:\/\/www\.googletagmanager\.com\/(?:(?:td|a)\?|gtag\/js\?(?:.*&)?is_td=1(?:&|$))/;
+/**
+ * Google's own switch for that draw (gtag.js reads it from the address when it
+ * starts). Test d loads its page with it, so that the tag really holds reports
+ * of its own to send at the „Не“. Nothing asserts that the switch still works:
+ * if Google drops it, test d keeps passing on its probes, which need no
+ * gtag.js, and its "forced sample" annotation says what was seen.
+ */
+const FORCED = '?gtm_latency=1';
 const KEY = 'hcc_v1';
 const GA_COOKIE = /^_ga(_|$)/;
 /** Made-up tokens and a made-up passport: none of them may reach Google. */
@@ -116,6 +128,11 @@ async function watchGoogle(page: Page): Promise<Google> {
   await page.context().route(GOOGLE, async (route) => {
     const request = route.request();
     const url = request.url();
+    // Before the scripts: one of the tag's own reports is a request to gtag/js itself.
+    if (TELEMETRY.test(url)) {
+      google.telemetry.push({ step: google.step, at: pathOf(page.url()), url });
+      return route.abort();
+    }
     if (request.method() === 'GET' && url.startsWith('https://www.googletagmanager.com/gtag/')) {
       google.loads.push({ step: google.step, url });
       return route.continue();
@@ -125,14 +142,51 @@ async function watchGoogle(page: Page): Promise<Google> {
       for (const event of eventsOf(url, request.postData())) {
         google.hits.push({ step: google.step, at, ...event });
       }
-    } else if (TELEMETRY.test(url)) {
-      google.telemetry.push({ step: google.step, at: pathOf(page.url()), url });
     } else {
       google.other.push(`${google.step}: ${request.method()} ${url.slice(0, 160)}`);
     }
     return route.abort();
   });
   return google;
+}
+
+/** Every way a page can send to another host, as gtag.js does: the .src of an image, a script and a frame, a beacon, a fetch. */
+const PROBES = ['beacon', 'fetch', 'frame', 'image', 'script'];
+
+/** A page that can send the probes: `sendProbes` is put there by watchProbes. */
+interface Probing {
+  sendProbes: (round: string) => void;
+}
+
+/**
+ * Gives every page of the test `sendProbes(round)`: one request to a Google
+ * host by each of PROBES, from the page itself, so no gtag.js is needed for it.
+ * Records the ones that left, as "round:way", and aborts them: none reaches
+ * Google.
+ */
+async function watchProbes(page: Page) {
+  const left: string[] = [];
+  await page.route(/^https:\/\/www\.googletagmanager\.com\/a\?probe=/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    left.push(`${query.get('round')}:${query.get('probe')}`);
+    return route.abort();
+  });
+  await page.addInitScript(() => {
+    (window as unknown as Probing).sendProbes = (round) => {
+      const to = (way: string) => `https://www.googletagmanager.com/a?probe=${way}&round=${round}`;
+      new Image().src = to('image');
+      const script = document.createElement('script');
+      script.src = to('script');
+      document.head.appendChild(script);
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      frame.src = to('frame');
+      document.body.appendChild(frame);
+      navigator.sendBeacon(to('beacon'));
+      void fetch(to('fetch'), { mode: 'no-cors' }).catch(() => undefined);
+    };
+  });
+  return left;
 }
 
 /** The steps that fetched gtag.js itself. */
@@ -432,15 +486,16 @@ test.describe('Google Analytics behind the card', () => {
     }
   });
 
-  test('d. withdrawing: Google stops at once and every _ga cookie goes', async ({
+  test('d. withdrawing: Google stops at once, every _ga cookie goes, and the page loads afresh without gtag.js', async ({
     page,
     baseURL,
   }) => {
     const google = await watchGoogle(page);
+    const probes = await watchProbes(page);
     const origin = new URL(baseURL ?? page.url()).origin;
     await storedYes(page);
     google.step = 'a page load of /privacy, stored yes';
-    await page.goto('/privacy');
+    await page.goto(`/privacy${FORCED}`);
     await pageView(google, '/privacy');
     await expect.poll(async () => (await cookiesOf(page)).length).toBeGreaterThanOrEqual(2);
     const set = (await cookiesOf(page)).map((c) => ({
@@ -453,19 +508,75 @@ test.describe('Google Analytics behind the card', () => {
     expect(set.map((c) => c.name).sort()).toEqual(['_ga', `_ga_${GA.slice(2)}`]);
     for (const c of set) expect(c.days, c.name).toBe(390);
 
+    // While Google is on, every probe leaves the page: what the same probes show after „Не“ is the block.
+    await page.evaluate(() => (window as unknown as Probing).sendProbes('on'));
+    await expect.poll(() => [...probes].sort()).toEqual(PROBES.map((way) => `on:${way}`));
+
     google.step = '„Не“ from the footer link';
     await page
       .getByRole('contentinfo')
       .getByRole('link', { name: bg.Footer.cookieSettings, exact: true })
       .click();
-    await card(page).getByRole('button', { name: CARD.bg.no }).click();
+    const no = card(page).getByRole('button', { name: CARD.bg.no });
+    await expect(no).toBeVisible();
+    // gtag.js reports a tag event a second or so after it: the ones so far (the scroll, the click) go out first.
+    await page.waitForTimeout(3_000);
+    test.info().annotations.push({
+      type: 'forced sample',
+      description: google.telemetry.length
+        ? `gtag.js sent ${google.telemetry.length} reports of its own before „Не“`
+        : `gtag.js sent no report of its own: ${FORCED} may no longer force them`,
+    });
+
+    // The fresh page is held back, as on a slow connection: until it arrives, the page being left
+    // is still running, gtag.js with it. Playwright cannot evaluate in that page meanwhile, so all
+    // that has to happen in it is started by the one call that gives the „Не“.
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    await page.route(`${origin}/**`, async (route) => {
+      if (route.request().isNavigationRequest()) await held;
+      await route.continue();
+    });
     const before = google.hits.length;
-    const off = await page.evaluate(
-      (id) => (window as unknown as Record<string, unknown>)[`ga-disable-${id}`],
-      GA,
-    );
+    const quiet = google.telemetry.length;
+    const off = await no.evaluate((button, id) => {
+      const w = window as unknown as Record<string, unknown> & Probing;
+      // A move inside the site and the „Не“ in ONE task: no timer of gtag.js runs between the two,
+      // so the reports it owes for the move are all still unsent at the „Не“.
+      window.history.pushState(null, '', '/statistika');
+      (button as HTMLElement).click();
+      const switched = w[`ga-disable-${id}`];
+      w.sendProbes('off');
+      // Later, the tab hidden, as gtag.js sees it: its last report, the one with the page's
+      // address, goes out then.
+      window.setTimeout(() => {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => 'hidden',
+        });
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('pagehide'));
+      }, 1_800);
+      return switched;
+    }, GA);
     expect(off).toBe(true);
     expect(await cookiesOf(page), 'no _ga cookie left').toEqual([]);
+    await page.waitForTimeout(3_000);
+    expect(probes.slice(PROBES.length), 'no probe leaves the page being left').toEqual([]);
+    expect(
+      google.telemetry.slice(quiet).map((ping) => pathOf(ping.url).slice(0, 80)),
+      'none of gtag.js’s own reports from the page being left',
+    ).toEqual([]);
+
+    google.step = 'after „Не“: the fresh page';
+    const fresh = page.waitForEvent('load');
+    arrive();
+    await fresh;
+    expect(new URL(page.url()).pathname).toBe('/statistika');
+    expect(await page.evaluate(() => typeof (window as { gtag?: unknown }).gtag)).toBe('undefined');
+    expect(await cookiesOf(page), 'no _ga cookie on the fresh page').toEqual([]);
 
     google.step = 'after „Не“: a move inside the site';
     await page.locator('footer a[href="/usloviya"]').first().click();
@@ -476,8 +587,49 @@ test.describe('Google Analytics behind the card', () => {
     await page.reload();
     await pastTheDelay(page);
     expect(google.hits.slice(before), 'nothing after „Не“').toEqual([]);
+    expect(google.telemetry.slice(quiet), 'none of gtag.js’s own reports after „Не“').toEqual([]);
+    expect(probes.slice(PROBES.length), 'no probe after „Не“').toEqual([]);
+    expect(google.other).toEqual([]);
     expect(tagLoads(google)).toEqual(['a page load of /privacy, stored yes']);
     expect(await cookiesOf(page), 'no _ga cookie after the reload').toEqual([]);
+  });
+
+  test('f. a „Не“ in one tab: the other tab loads afresh without gtag.js too', async ({
+    page,
+    context,
+  }) => {
+    const google = await watchGoogle(page);
+    await storedYes(page);
+    google.step = 'two tabs, stored yes';
+    await page.goto('/privacy');
+    await pageView(google, '/privacy');
+    const second = await context.newPage();
+    await second.goto('/usloviya');
+    await pageView(google, '/usloviya');
+
+    google.step = '„Не“ in the second tab';
+    const fresh = page.waitForEvent('load');
+    await second
+      .getByRole('contentinfo')
+      .getByRole('link', { name: bg.Footer.cookieSettings, exact: true })
+      .click();
+    await card(second).getByRole('button', { name: CARD.bg.no }).click();
+    const before = google.hits.length;
+    const quiet = google.telemetry.length;
+    await fresh;
+    for (const tab of [page, second]) {
+      await expect
+        .poll(() =>
+          tab.evaluate(() => typeof (window as { gtag?: unknown }).gtag).catch(() => 'loading'),
+        )
+        .toBe('undefined');
+    }
+    await page.waitForTimeout(2_000);
+    expect(google.hits.slice(before), 'nothing after „Не“').toEqual([]);
+    expect(google.telemetry.slice(quiet), 'none of gtag.js’s own reports after „Не“').toEqual([]);
+    expect(google.other).toEqual([]);
+    expect(tagLoads(google)).toEqual(['two tabs, stored yes', 'two tabs, stored yes']);
+    expect(await cookiesOf(page)).toEqual([]);
   });
 });
 
