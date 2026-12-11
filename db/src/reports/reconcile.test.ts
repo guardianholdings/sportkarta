@@ -423,6 +423,23 @@ describe.skipIf(!url)('report figures against the real database', () => {
         null,
       );
       expect(before.metrics.find((m) => m.metricId === 'adopted_facilities')?.value).toBe(0);
+
+      // The document's tables list the same adoptions, each with its own term
+      // as a Bulgarian document writes a date, and nothing for another partner.
+      const listed = async (partnerId: number, tableId: string) => {
+        const data = await runReport(
+          asQueryable(client),
+          SPONSOR_REPORT,
+          { from: period.from, to: period.to, municipalityId: null, partnerId },
+          null,
+        );
+        return data.tables.find((table) => table.tableId === tableId)?.rows ?? null;
+      };
+      const adoptions = await listed(sponsor, 'adoption_list');
+      expect(adoptions?.map((row) => row.ends_on).sort()).toEqual(['15.09.2025', '30.09.2025']);
+      expect(adoptions?.every((row) => typeof row.facility === 'string')).toBe(true);
+      expect(await listed(sponsor, 'campaign_list')).toEqual([]);
+      expect(await listed(bystander, 'adoption_list')).toEqual([]);
     } finally {
       await client.query('ROLLBACK');
     }

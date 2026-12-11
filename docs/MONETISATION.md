@@ -501,6 +501,13 @@ a sponsor links to from their own site, and the same figures feed the printed
 sponsor report. It is not in the sitemap: it is found through `/partnyori` and
 the front page, and disappears with them.
 
+**The sponsor report (2026-12-11, step 3)** is the renewal deliverable of
+§Ongoing: `/admin/otcheti` → «Отчет за спонсор», a sponsor and a period. Same
+catalogue as the page, plus the adoptions and campaigns of the period, the
+method section, and one table left EMPTY for whole-page visit totals from the
+site's own statistics. That table is the only audience figure a sponsor is
+given, and its note says it counts pages opened, never a logo seen or clicked.
+
 **Tests**: i18n parity picks the new namespaces up automatically; e2e crawl
 covers the new footer-linked pages automatically; add a unit test on the
 partner-input builder and a route test asserting the logo route 404s for

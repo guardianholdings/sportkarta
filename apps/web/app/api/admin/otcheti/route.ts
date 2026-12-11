@@ -1,14 +1,19 @@
+import { GRANT_REPORT, SPONSOR_REPORT } from '@sportkarta/lib/reports';
+
 import { requireRole } from '@/lib/auth-session';
 import {
   buildGrantReport,
-  grantCsv,
-  grantHtml,
+  buildSponsorReport,
   parseGrantScope,
+  parseSponsorScope,
+  reportFile,
   ReportScopeError,
 } from '@/lib/reports';
 
 /**
- * Downloading a grant annex (Stage 6.2).
+ * Downloading a grant annex (Stage 6.2) or, with `report=sponsor`, a sponsor
+ * report (sponsor packages, step 3) — the same gate, the same renderer, the
+ * same headers; only the catalogue entry and the scope differ.
  *
  * A ROUTE HANDLER rather than a page, for the same reason the widget is one in
  * 3.4: this response is a FILE. It needs `Content-Disposition`, a Bulgarian
@@ -42,9 +47,13 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const format = params.get('format') === 'html' ? 'html' : 'csv';
 
-  let scope;
+  const sponsor = params.get('report') === 'sponsor';
+
+  let rendered;
   try {
-    scope = parseGrantScope(params);
+    rendered = sponsor
+      ? reportFile(SPONSOR_REPORT, await buildSponsorReport(parseSponsorScope(params)), format)
+      : reportFile(GRANT_REPORT, await buildGrantReport(parseGrantScope(params)), format);
   } catch (error) {
     if (error instanceof ReportScopeError) {
       // The code, not a sentence: the admin page renders it through the i18n
@@ -53,9 +62,6 @@ export async function GET(request: Request) {
     }
     throw error;
   }
-
-  const data = await buildGrantReport(scope);
-  const rendered = format === 'html' ? grantHtml(data) : grantCsv(data);
 
   return new Response(rendered.body, {
     headers: {

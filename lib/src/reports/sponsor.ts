@@ -71,6 +71,23 @@ function overlapsPeriod(startsOn: string, endsOn: string): string {
   return `${startsOn} < (:to::timestamptz AT TIME ZONE 'Europe/Sofia')::date AND ${endsOn} >= (:from::timestamptz AT TIME ZONE 'Europe/Sofia')::date`;
 }
 
+/**
+ * The package names as the document prints them. Bulgarian in any UI locale,
+ * like every other word of a report (schema.ts): the same names the site shows
+ * for the two sponsor tiers. A partner of another tier has no sponsor report.
+ */
+export const SPONSOR_TIER_LABEL_BG = {
+  headline: 'Генерален спонсор',
+  category: 'Спонсор',
+} as const;
+
+export type SponsorTier = keyof typeof SPONSOR_TIER_LABEL_BG;
+
+/** A civil date the way a Bulgarian document writes it. */
+function printedDay(column: string): string {
+  return `to_char(${column}, 'DD.MM.YYYY')`;
+}
+
 export const SPONSOR_REPORT: ReportDefinition = {
   id: 'sponsor',
   titleBg: 'Отчет за спонсор',
@@ -185,6 +202,29 @@ export const SPONSOR_REPORT: ReportDefinition = {
           `,
         },
       ],
+      tables: [
+        {
+          id: 'adoption_list',
+          titleBg: 'Осиновявания през периода',
+          definitionBg:
+            'Всяко осиновяване на спонсора, което е било в сила поне един ден от периода, със срока му. Съоръжение без име е посочено с адреса си в сайта.',
+          columnsBg: ['Съоръжение', 'Община', 'От', 'До'],
+          columns: ['facility', 'municipality', 'starts_on', 'ends_on'],
+          personDerived: false,
+          sql: `
+            SELECT coalesce(f.name, f.slug) AS facility,
+                   m.name_bg AS municipality,
+                   ${printedDay('fs.starts_on')} AS starts_on,
+                   ${printedDay('fs.ends_on')} AS ends_on
+            FROM facility_sponsorships fs
+            JOIN facilities f ON f.id = fs.facility_id
+            LEFT JOIN municipalities m ON m.id = f.municipality_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND ${overlapsPeriod('fs.starts_on', 'fs.ends_on')}
+            ORDER BY fs.starts_on, m.name_bg, f.slug
+          `,
+        },
+      ],
     },
     {
       id: 'campaigns',
@@ -206,6 +246,46 @@ export const SPONSOR_REPORT: ReportDefinition = {
               AND ${overlapsPeriod('c.starts_on', 'c.ends_on')}
           `,
         },
+      ],
+      tables: [
+        {
+          id: 'campaign_list',
+          titleBg: 'Кампании през периода',
+          definitionBg: 'Кампаниите от горния ред, всяка със срока си. Последният ден е включен.',
+          columnsBg: ['Кампания', 'От', 'До'],
+          columns: ['title', 'starts_on', 'ends_on'],
+          personDerived: false,
+          sql: `
+            SELECT c.title_bg AS title,
+                   ${printedDay('c.starts_on')} AS starts_on,
+                   ${printedDay('c.ends_on')} AS ends_on
+            FROM campaigns c
+            WHERE c.partner_id = :partner::bigint
+              AND c.status IN ('published', 'closed')
+              AND ${overlapsPeriod('c.starts_on', 'c.ends_on')}
+            ORDER BY c.starts_on, c.title_bg
+          `,
+        },
+      ],
+    },
+  ],
+  // The one part of the document that is not computed here. Nothing on the
+  // platform counts who saw a logo, so the only audience figure a sponsor can
+  // be given is how often the PAGES carrying their name were opened — whole
+  // pages, from the site's own statistics, typed in by the operator.
+  manualTables: [
+    {
+      id: 'page_totals',
+      titleBg: 'Посещения на страниците, на които стои името на спонсора',
+      noteBg:
+        'Попълва се от статистиката на сайта за същия период. Числата са посещения на цялата страница, а не показвания или кликвания върху логото — такива платформата не брои. Полетата могат да се попълнят на екрана преди печат.',
+      columnsBg: ['Страница', 'Посещения за периода', 'Източник'],
+      rowsBg: [
+        'Начална страница',
+        'Страница „Партньори“',
+        'Страницата на спонсора',
+        'Страници на подкрепените кампании',
+        'Страници на осиновените съоръжения',
       ],
     },
   ],

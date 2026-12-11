@@ -99,6 +99,26 @@ export interface ReportTable {
   readonly personDerived: boolean;
 }
 
+/**
+ * A table printed with EMPTY value cells, for figures that do not come from the
+ * database — whole-page visit totals from the site's own statistics, typed in
+ * by the operator before printing.
+ *
+ * Declared rather than added by hand in a word processor so that the document
+ * says, in the same place every time, what the numbers are and are not. It has
+ * no SQL on purpose: a figure nobody can re-run is kept visibly apart from the
+ * ones in the methodology section.
+ */
+export interface ManualTable {
+  readonly id: string;
+  readonly titleBg: string;
+  /** Printed under the title: what goes in the cells and where it comes from. */
+  readonly noteBg: string;
+  readonly columnsBg: readonly string[];
+  /** The first-column labels; every other cell is printed empty. */
+  readonly rowsBg: readonly string[];
+}
+
 export interface ReportSection {
   readonly id: string;
   readonly titleBg: string;
@@ -138,6 +158,8 @@ export interface ReportDefinition {
    */
   readonly municipalityScoped: boolean;
   readonly sections: readonly ReportSection[];
+  /** Printed after the sections, before the methodology. See ManualTable. */
+  readonly manualTables?: readonly ManualTable[];
 }
 
 /**

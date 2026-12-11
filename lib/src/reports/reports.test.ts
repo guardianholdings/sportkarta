@@ -4,7 +4,7 @@ import { GRANT_REPORT } from './grant.js';
 import { dayRangePeriod, previousQuarter, quarterOf, quarterPeriod } from './period.js';
 import { QUARTERLY_REPORT } from './quarterly.js';
 import { QUARTERLY_REPORT as QUARTERLY_AGAIN } from './quarterly.js';
-import { SPONSOR_REPORT } from './sponsor.js';
+import { SPONSOR_REPORT, SPONSOR_TIER_LABEL_BG } from './sponsor.js';
 import {
   isSuppressed,
   renderReportCsv,
@@ -422,5 +422,118 @@ describe('rendering', () => {
     expect(renderReportHtml(QUARTERLY_AGAIN, { ...data, metrics: [], tables: [] })).toBe(
       renderReportHtml(QUARTERLY_REPORT, { ...data, metrics: [], tables: [] }),
     );
+  });
+});
+
+describe('the sponsor report as a document', () => {
+  const data: ReportData = {
+    scope: {
+      // December 2026 in Sofia (EET, +2).
+      from: '2026-11-30T22:00:00.000Z',
+      to: '2026-12-31T22:00:00.000Z',
+      municipalityNameBg: null,
+      generatedAt: '2027-01-05T08:00:00.000Z',
+      partner: {
+        slug: 'acme',
+        nameBg: 'Акме <ООД>',
+        tierBg: SPONSOR_TIER_LABEL_BG.headline,
+        startsOn: '2026-12-01',
+        endsOn: '2027-12-31',
+      },
+    },
+    metrics: allMetrics(SPONSOR_REPORT).map(({ metric }) => ({
+      metricId: metric.id,
+      value: metric.id === 'adopted_attendance_qr' ? 3 : 12,
+    })),
+    tables: [
+      {
+        tableId: 'adoption_list',
+        rows: [
+          {
+            facility: 'Игрище „Изток“',
+            municipality: 'Столична',
+            starts_on: '01.12.2026',
+            ends_on: '31.12.2027',
+          },
+        ],
+      },
+    ],
+  };
+
+  it('names the sponsor, the package and the term in place of a territory', () => {
+    const html = renderReportHtml(SPONSOR_REPORT, data);
+    expect(html).toContain('<strong>Спонсор:</strong> Акме &lt;ООД&gt; (Генерален спонсор)');
+    expect(html).toContain('<strong>Срок на спонсорството:</strong> 01.12.2026 – 31.12.2027');
+    expect(html).toContain('01.12.2026 – 31.12.2026 (включително)');
+    expect(html).not.toContain('Национален обхват');
+  });
+
+  it('prints an open-ended sponsorship as one, not as a missing date', () => {
+    const open = { ...data.scope.partner, startsOn: '2026-12-01', endsOn: null };
+    const html = renderReportHtml(SPONSOR_REPORT, {
+      ...data,
+      scope: {
+        ...data.scope,
+        partner: { ...open, slug: 'acme', nameBg: 'Акме', tierBg: 'Спонсор' },
+      },
+    });
+    expect(html).toContain('<strong>Срок на спонсорството:</strong> от 01.12.2026');
+  });
+
+  it('withholds a small count of people and prints the rows of its tables', () => {
+    const html = renderReportHtml(SPONSOR_REPORT, data);
+    expect(html).toContain('под 5');
+    expect(html).toContain('Игрище „Изток“');
+    // A table with no rows says so rather than vanishing.
+    expect(html).toContain('Няма данни за периода');
+  });
+
+  it('leaves the page totals for the operator, and says what they are not', () => {
+    const html = renderReportHtml(SPONSOR_REPORT, data);
+    const manual = SPONSOR_REPORT.manualTables ?? [];
+    expect(manual).toHaveLength(1);
+    const [table] = manual;
+    if (!table) throw new Error('unreachable');
+    expect(html).toContain(table.titleBg);
+    for (const row of table.rowsBg) expect(html, row).toContain(row);
+    // One empty cell per value column and row — the document never invents a
+    // visit count, and nothing on the platform could supply one.
+    const blanks = html.match(/<td class="fill" contenteditable="true"><\/td>/g) ?? [];
+    expect(blanks).toHaveLength(table.rowsBg.length * (table.columnsBg.length - 1));
+    expect(table.noteBg).toContain('не показвания или кликвания върху логото');
+    // Still a document, not an app: fillable by an attribute, with no script.
+    expect(html).not.toContain('<script');
+    // The other reports carry no such table.
+    expect(GRANT_REPORT.manualTables).toBeUndefined();
+    expect(QUARTERLY_REPORT.manualTables).toBeUndefined();
+  });
+
+  it('explains only the parameters its queries use', () => {
+    const sponsor = renderReportHtml(SPONSOR_REPORT, data);
+    expect(sponsor).toContain('<code>:partner</code>');
+    expect(sponsor).not.toContain('<code>:municipality</code>');
+    const grant = renderReportHtml(GRANT_REPORT, {
+      ...data,
+      scope: { ...data.scope, partner: null },
+      tables: [],
+    });
+    expect(grant).toContain('<code>:municipality</code>');
+    expect(grant).not.toContain('<code>:partner</code>');
+  });
+
+  it('names the file and the CSV scope after the sponsor', () => {
+    expect(reportFilename(SPONSOR_REPORT, data.scope)).toBe(
+      'otchet-sponsor-acme-2026-12-01_2026-12-31',
+    );
+    expect(renderReportCsv(SPONSOR_REPORT, data)).toContain('Спонсор Акме <ООД>');
+  });
+
+  it('scopes its tables by the sponsor and the period, like its figures', () => {
+    const tables = allTables(SPONSOR_REPORT);
+    expect(tables.map(({ table }) => table.id)).toEqual(['adoption_list', 'campaign_list']);
+    for (const { table } of tables) {
+      expect(placeholdersIn(table.sql).sort(), table.id).toEqual(['from', 'partner', 'to']);
+      expect(table.personDerived, table.id).toBe(false);
+    }
   });
 });

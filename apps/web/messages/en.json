@@ -2111,7 +2111,13 @@
     "errorMissingPeriod": "Give a start and an end date.",
     "errorInvalidPeriod": "Check the dates: the format is YYYY-MM-DD and the end date cannot precede the start.",
     "errorPeriodTooLong": "That period is too long — at most {max} days.",
-    "errorInvalidMunicipality": "Unknown municipality."
+    "errorInvalidMunicipality": "Unknown municipality.",
+    "errorInvalidPartner": "Choose a sponsor from the list.",
+    "sponsorTitle": "Sponsor report",
+    "sponsorIntro": "What happened with one sponsor's support in a chosen period: the adopted facilities, the campaigns and the activity around them. The same figures stand on the sponsor's page on the site. The document also has an empty table for visits to the pages that carry the sponsor's name — fill it in from the site's statistics before printing.",
+    "sponsor": "Sponsor",
+    "choosePartner": "Choose a sponsor",
+    "noSponsors": "There is no partner in the “General sponsor” or “Sponsor” tier yet. Add one under Partners."
   },
   "AdminMunicipalImport": {
     "title": "Municipal registries — import",
