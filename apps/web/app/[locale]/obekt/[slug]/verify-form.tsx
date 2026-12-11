@@ -2,7 +2,7 @@
 
 import { CANONICAL_SPORTS, CANONICAL_SURFACES } from '@sportkarta/lib/sports';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { FormFailure } from '@/components/facility/form-failure';
@@ -68,6 +68,20 @@ export function VerifyForm(props: VerifyFormProps) {
     if (kept) setExists(kept[1] !== 'no');
     if (formProps.ref.current) restoreFields(formProps.ref.current, entries, VERIFY_DOM_FIELDS);
   });
+  // A tap that beat hydration is the browser's own. React leaves the radio as
+  // it finds it while it hydrates, but `exists` still said «да», and the next
+  // render put the radio back to match: a «не» tapped on a slow phone, before
+  // the scripts had run, snapped to «да» with the checklist still showing, and
+  // a member who missed that sent a verification for a place they meant to
+  // report gone (found 2026-12-11). So the form asks the DOM once, after
+  // hydration, and takes its answer. Only «не» needs taking; «да» is what
+  // `exists` already says. After the recovery above on purpose: a tap made
+  // since the reload is the newer answer.
+  const formRef = formProps.ref;
+  useEffect(() => {
+    const answer = formRef.current?.elements.namedItem('exists');
+    if (answer instanceof RadioNodeList && answer.value === 'no') setExists(false);
+  }, [formRef]);
   const sports = useMemo(
     () => inReadingOrder(CANONICAL_SPORTS, locale, (sport) => tSport(sport)),
     [locale, tSport],

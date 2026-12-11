@@ -264,14 +264,16 @@ test.describe('add-facility errors (B)', () => {
     await signIn(page, memberEmail(testInfo), /\/profil/);
     await page.goto(`/obekt/${await insertFacility('needs_verification')}`);
     const form = verifyForm(page);
-    // The production build answers before React has hydrated the form, and a
-    // click that lands first is taken back. The hint is React's alone, so it
-    // showing up means the answer took.
-    const no = form.locator('input[name="exists"][value="no"]');
-    await expect(async () => {
-      await no.check({ force: true });
-      await expect(form.getByText(bg.Contribute.existsNoHint)).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 15_000 });
+    // The production build answers before React has hydrated the form. A tick
+    // that lands first used to be taken back, and this step retried until one
+    // stuck; the form keeps it now (the next test), so one tick is enough.
+    // A click and then the assertions, not check(): a tick that lands WHILE
+    // React hydrates shows «да» for one frame before the form settles on «не»,
+    // and check() reads in that frame. The hint is React's alone, so it
+    // showing up means the form took the answer.
+    await form.locator('label:has(input[name="exists"][value="no"])').click();
+    await expect(form.getByText(bg.Contribute.existsNoHint)).toBeVisible();
+    await expect(form.locator('input[name="exists"][value="no"]')).toBeChecked();
     await expect(form.locator('select[name="access"]')).toHaveCount(0);
 
     const undo = await staleFormWhileOpen(page, '**/obekt/**');
@@ -285,6 +287,34 @@ test.describe('add-facility errors (B)', () => {
     await expect(kept.locator('input[name="exists"][value="no"]')).toBeChecked();
     await expect(kept.getByText(bg.Contribute.existsNoHint)).toBeVisible();
     await expect(kept.locator('select[name="access"]')).toHaveCount(0);
+  });
+
+  test('a «не» tapped before the page is ready stays «не»', async ({ page }, testInfo) => {
+    await signIn(page, memberEmail(testInfo), /\/profil/);
+    const slug = await insertFacility('needs_verification');
+    // A slow phone shows the server's HTML long before its scripts run. Here
+    // the scripts wait for the test, so the tap is made on HTML alone.
+    let letScriptsIn: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letScriptsIn = resolve;
+    });
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/obekt/${slug}`, { waitUntil: 'commit' });
+    const form = verifyForm(page);
+    const no = form.locator('input[name="exists"][value="no"]');
+    await form.locator('label:has(input[name="exists"][value="no"])').check();
+    // Nothing has run yet: the checklist is still the server's.
+    await expect(form.locator('select[name="access"]')).toHaveCount(1);
+
+    letScriptsIn();
+    // The hint is React's alone: once it shows, the form has hydrated and has
+    // taken the answer. The radio used to be back on «да» by then.
+    await expect(form.getByText(bg.Contribute.existsNoHint)).toBeVisible();
+    await expect(no).toBeChecked();
+    await expect(form.locator('select[name="access"]')).toHaveCount(0);
   });
 
   test('the condition form keeps state and tags; line 10 only once a photo is picked', async ({
