@@ -11,7 +11,7 @@ import {
   type PositionEnvironment,
   type PositionPhase,
 } from '../components/facility/position-controller';
-import { showsRequestButton } from '../components/facility/position-fields';
+import { holdsNoticeHeight, showsRequestButton } from '../components/facility/position-fields';
 
 /**
  * WHEN the browser is asked for a location (pre-launch audit, 2026-09).
@@ -312,6 +312,21 @@ describe('the «use my location» button', () => {
     for (const phase of ['granted', 'unsupported', 'insecure'] as const) {
       expect(showsRequestButton(phase), phase).toBe(false);
     }
+  });
+});
+
+describe('the notice holds its height in front of the member', () => {
+  const VIEWPORT = 844;
+
+  it('holds once it is on screen or has been scrolled past', () => {
+    for (const top of [VIEWPORT - 1, 300, 0, -900]) {
+      expect(holdsNoticeHeight(top, VIEWPORT), String(top)).toBe(true);
+    }
+  });
+
+  it('is free only while it is still below the screen', () => {
+    expect(holdsNoticeHeight(VIEWPORT, VIEWPORT)).toBe(false);
+    expect(holdsNoticeHeight(2400, VIEWPORT)).toBe(false);
   });
 });
 
