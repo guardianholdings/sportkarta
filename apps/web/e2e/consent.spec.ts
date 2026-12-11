@@ -19,6 +19,18 @@ const GA = 'G-XRJS0YRT3Q';
 const GTAG_URL = `https://www.googletagmanager.com/gtag/js?id=${GA}`;
 const GOOGLE =
   /^https?:\/\/([a-z0-9-]+\.)*(googletagmanager\.com|google-analytics\.com|analytics\.google\.com|doubleclick\.net|google\.[a-z.]+)(:\d+)?\//;
+/**
+ * gtag.js reporting on ITSELF. On each page load Google's tag draws a random
+ * number and, for the share of loads its served settings pick, sends its own
+ * diagnostics to googletagmanager.com as image requests: /td (the tag's id,
+ * version and experiments, and the page's host and path) and /a (the same
+ * without an address, one per tag event). `?gtm_latency=1` in the address
+ * turns the draw into a yes, which is how this was read on 2026-12-11. Only a
+ * running gtag.js sends them, so never before a yes. Filed under `other` they
+ * failed test b at random (CI, 2026-12-11): they are named here instead, and
+ * held to what a hit is held to — no token, no name.
+ */
+const TELEMETRY = /^https:\/\/www\.googletagmanager\.com\/(td|a)\?/;
 const KEY = 'hcc_v1';
 const GA_COOKIE = /^_ga(_|$)/;
 /** Made-up tokens and a made-up passport: none of them may reach Google. */
@@ -49,6 +61,8 @@ interface Google {
   /** Every script fetched from googletagmanager.com/gtag/, by step. */
   loads: { step: string; url: string }[];
   hits: Hit[];
+  /** gtag.js's own diagnostics (TELEMETRY), by step, with the tab's address when each left. */
+  telemetry: { step: string; at: string; url: string }[];
   /** Any other request to a Google host. */
   other: string[];
 }
@@ -87,6 +101,7 @@ test.afterEach(async () => {
     description: [
       `scripts: ${google.loads.map((load) => `${load.step}: ${load.url}`).join('; ') || 'none'}`,
       `other: ${google.other.join('; ') || 'none'}`,
+      `telemetry: ${google.telemetry.map((ping) => `${ping.step}: ${pathOf(ping.url).slice(0, 40)}`).join('; ') || 'none'}`,
       ...google.hits.map(
         (hit) => `${hit.step} | at ${hit.at} | en=${hit.en} | dl=${hit.dl} | dr=${hit.dr}`,
       ),
@@ -96,7 +111,7 @@ test.afterEach(async () => {
 
 /** Lets Google's tag script through; records and aborts everything else Google. */
 async function watchGoogle(page: Page): Promise<Google> {
-  const google: Google = { step: 'start', loads: [], hits: [], other: [] };
+  const google: Google = { step: 'start', loads: [], hits: [], telemetry: [], other: [] };
   watched = google;
   await page.context().route(GOOGLE, async (route) => {
     const request = route.request();
@@ -110,6 +125,8 @@ async function watchGoogle(page: Page): Promise<Google> {
       for (const event of eventsOf(url, request.postData())) {
         google.hits.push({ step: google.step, at, ...event });
       }
+    } else if (TELEMETRY.test(url)) {
+      google.telemetry.push({ step: google.step, at: pathOf(page.url()), url });
     } else {
       google.other.push(`${google.step}: ${request.method()} ${url.slice(0, 160)}`);
     }
@@ -234,6 +251,7 @@ test.describe('Google Analytics behind the card', () => {
     await page.waitForTimeout(1_500);
     expect(google.loads).toEqual([]);
     expect(google.hits).toEqual([]);
+    expect(google.telemetry).toEqual([]);
     expect(google.other).toEqual([]);
     expect(await page.evaluate(() => typeof (window as { gtag?: unknown }).gtag)).toBe('undefined');
     expect(await cookiesOf(page)).toEqual([]);
@@ -262,6 +280,10 @@ test.describe('Google Analytics behind the card', () => {
 
     expect(tagLoads(google)).toEqual(['„Да“']);
     expect(google.other).toEqual([]);
+    expect(
+      google.telemetry.filter((ping) => ping.step === 'landing'),
+      'no diagnostics before the answer',
+    ).toEqual([]);
   });
 
   test('c. personal pages: no gtag.js on them, nothing sent from them, no token or name later', async ({
@@ -361,6 +383,9 @@ test.describe('Google Analytics behind the card', () => {
     for (const hit of google.hits) {
       expect.soft(`${hit.dl} ${hit.dr}`, `${hit.step} ${hit.en}`).not.toMatch(SECRET);
     }
+    for (const ping of google.telemetry) {
+      expect.soft(ping.url, `${ping.step} diagnostics`).not.toMatch(SECRET);
+    }
   });
 
   test('e. a full load after a token page or a passport carries no token in the referrer', async ({
@@ -401,6 +426,9 @@ test.describe('Google Analytics behind the card', () => {
     }
     for (const hit of google.hits) {
       expect.soft(`${hit.dl} ${hit.dr}`, `${hit.step} ${hit.en}`).not.toMatch(SECRET);
+    }
+    for (const ping of google.telemetry) {
+      expect.soft(ping.url, `${ping.step} diagnostics`).not.toMatch(SECRET);
     }
   });
 
