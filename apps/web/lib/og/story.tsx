@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 
+import { SPONSORED_IMAGE_HEADERS } from './card';
 import { ogFonts } from './fonts';
 import { ogImageCache, ogImageKey } from './image-cache';
 import { OG_PALETTE } from './palette';
@@ -74,6 +75,11 @@ export interface StoryCardInput {
   /** The line that makes a story recruit rather than only announce. */
   callToAction?: string | null;
   /**
+   * «С подкрепата на X», whole and already localised. Public stories only —
+   * the same rule, and the same shorter cache, as on the card (lib/og/card.tsx).
+   */
+  supportedBy?: string | null;
+  /**
    * OSM/Protomaps credit. REQUIRED on any story naming a mapped place — the
    * attribution rule covers every map view and export, and a facility story is
    * an export of map data.
@@ -95,6 +101,7 @@ export interface StoryCardInput {
 export function renderStoryCard(input: StoryCardInput): ImageResponse {
   const accent = input.accent ?? OG_PALETTE.brand;
   const stats = (input.stats ?? []).slice(0, 3);
+  const headers = input.headers ?? (input.supportedBy ? SPONSORED_IMAGE_HEADERS : undefined);
 
   return new ImageResponse(
     <div
@@ -237,6 +244,19 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
         ) : null}
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {input.supportedBy ? (
+            <div
+              style={{
+                display: 'flex',
+                fontSize: 32,
+                fontWeight: 600,
+                color: OG_PALETTE.ink,
+                marginBottom: '16px',
+              }}
+            >
+              {input.supportedBy}
+            </div>
+          ) : null}
           {input.callToAction ? (
             <div
               style={{
@@ -280,7 +300,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
     {
       ...STORY_SIZE,
       fonts: ogFonts(),
-      ...(input.headers ? { headers: input.headers } : {}),
+      ...(headers ? { headers } : {}),
     },
   );
 }

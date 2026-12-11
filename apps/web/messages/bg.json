@@ -3517,6 +3517,7 @@
   "Og": {
     "wordmark": "Повече от просто спорт",
     "attribution": "© OpenStreetMap · Protomaps",
+    "supportedBy": "С подкрепата на {name}",
     "facility": {
       "unnamed": "Спортно съоръжение"
     },

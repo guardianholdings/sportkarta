@@ -35,6 +35,27 @@ export const OG_SIZE = { width: 1200, height: 630 } as const;
 /** An em dash, for a stat whose value is genuinely unknown. */
 export const OG_MISSING = '—';
 
+/**
+ * The cache header of an image that NAMES A SPONSOR: public, for one hour.
+ *
+ * `ImageResponse` defaults to a one-year immutable copy. On a card carrying
+ * «С подкрепата на X» that would keep a withdrawn sponsor's name at every CDN
+ * edge for a year, against the rule that hiding a partner withdraws them
+ * everywhere at once (lib/partners.ts). An hour is what the hour-cached pages
+ * that carry sponsor content already live with. What a messenger has ALREADY
+ * fetched into a sent message is outside anybody's reach, sponsor or not.
+ */
+export const SPONSORED_IMAGE_HEADERS = { 'Cache-Control': 'public, max-age=3600' } as const;
+
+/**
+ * A sponsor's name as one line of an image. A name may be 120 characters; the
+ * footer row has room for about forty before it would run under the wordmark.
+ */
+export function sponsorName(name: string, max = 40): string {
+  const trimmed = name.trim();
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1).trimEnd()}…`;
+}
+
 export interface OgStat {
   value: string;
   label: string;
@@ -48,6 +69,16 @@ export interface OgCardInput {
   stats?: OgStat[];
   /** Up to one line of footer detail beside the wordmark. */
   footnote?: string | null;
+  /**
+   * «С подкрепата на X», whole and already localised (sponsor packages, step 4).
+   *
+   * PUBLIC CARDS ONLY, and only from a reader that embeds the renderability
+   * rule (`campaignSponsor`, `facilitySponsor`). The routes under
+   * `app/og/lichen/` draw a member's own card and never pass it: a company's
+   * name does not go on a picture of a person (tests/og-sponsor.test.ts).
+   * Setting it shortens the cache — see SPONSORED_IMAGE_HEADERS.
+   */
+  supportedBy?: string | null;
   /**
    * OSM/Protomaps credit. REQUIRED on any card naming a mapped place — the
    * attribution rule applies to every map view and export, and a facility card
@@ -76,6 +107,9 @@ export interface OgCardInput {
 export function renderOgCard(input: OgCardInput): ImageResponse {
   const accent = input.accent ?? OG_PALETTE.brand;
   const stats = input.stats ?? [];
+  // A person-scoped override always wins; otherwise a sponsored card is the
+  // only public one that may not be kept for a year.
+  const headers = input.headers ?? (input.supportedBy ? SPONSORED_IMAGE_HEADERS : undefined);
 
   return new ImageResponse(
     <div
@@ -189,6 +223,13 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
             {input.wordmark}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+            {input.supportedBy ? (
+              <div
+                style={{ display: 'flex', fontSize: 22, fontWeight: 600, color: OG_PALETTE.ink }}
+              >
+                {input.supportedBy}
+              </div>
+            ) : null}
             {input.footnote ? (
               <div style={{ display: 'flex', fontSize: 22, color: OG_PALETTE.inkSoft }}>
                 {input.footnote}
@@ -203,7 +244,7 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
         </div>
       </div>
     </div>,
-    { ...OG_SIZE, fonts: ogFonts(), ...(input.headers ? { headers: input.headers } : {}) },
+    { ...OG_SIZE, fonts: ogFonts(), ...(headers ? { headers } : {}) },
   );
 }
 
