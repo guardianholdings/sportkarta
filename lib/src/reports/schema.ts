@@ -54,8 +54,10 @@ export type MetricUnit = 'count' | 'percent' | 'per10k' | 'days';
  *   :from          inclusive start instant of the reporting window
  *   :to            EXCLUSIVE end instant — see reportWindow()
  *   :municipality  integer municipality id, or NULL for the national scope
+ *   :partner       partners.id of the sponsor a figure is about; only the
+ *                  sponsor report (sponsor.ts) uses it, and NULL matches nothing
  */
-export const ALLOWED_PLACEHOLDERS = ['from', 'to', 'municipality'] as const;
+export const ALLOWED_PLACEHOLDERS = ['from', 'to', 'municipality', 'partner'] as const;
 export type Placeholder = (typeof ALLOWED_PLACEHOLDERS)[number];
 
 export interface ReportMetric {

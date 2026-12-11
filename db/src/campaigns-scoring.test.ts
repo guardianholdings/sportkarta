@@ -6,6 +6,7 @@ import {
   campaignBySlug,
   campaignQuarters,
   campaignStanding,
+  campaignTotals,
   closeCampaign,
   frozenResults,
   publicStandings,
@@ -584,6 +585,28 @@ describe.skipIf(!hasDb)('campaign scoring (requires running database)', () => {
       const after = await frozenResults(db as never, campaign.id);
       expect(after).toEqual(before);
       expect(after.map((r) => r.handle)).not.toContain(HANDLES[RUNNER_UP]);
+    });
+
+    it('totals a running campaign live and a closed one from the frozen rows', async () => {
+      const campaign = await makeCampaign();
+      await award(ADULT_PUBLIC, 0, 'facility_added', '2019-03-02', 't1');
+      await award(ADULT_PRIVATE, 1, 'facility_verified', '2019-03-02', 't2');
+
+      // Everyone who scored counts, named or not: a total names nobody.
+      const live = await campaignTotals(db as never, campaign);
+      expect(live.participants).toBe(2);
+      expect(live.events).toBe(2);
+      expect(live.score).toBeGreaterThan(0);
+
+      await closeCampaign(db as never, campaign);
+      // A latecomer after the close must not move the published total.
+      await award(RUNNER_UP, 2, 'facility_added', '2019-03-02', 't3');
+      const closed = await campaignBySlug(db as never, SLUG);
+      expect(await campaignTotals(db as never, closed as CampaignRow)).toEqual({
+        score: live.score,
+        events: null,
+        participants: 2,
+      });
     });
 
     it('refuses a second close rather than renumbering the winners', async () => {

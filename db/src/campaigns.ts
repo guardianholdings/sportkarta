@@ -545,6 +545,65 @@ export async function campaignStanding(
   return row ? { score: Number(row.score), events: Number(row.events) } : null;
 }
 
+export interface CampaignTotals {
+  /** Points of everyone who scored, the per-day cap applied. */
+  score: number;
+  /**
+   * Qualifying actions behind those points. Null once the campaign is closed:
+   * the frozen results keep scores and member counts, not events.
+   */
+  events: number | null;
+  /** Members who scored. Person-derived: a caller showing it publicly k-suppresses. */
+  participants: number;
+}
+
+/**
+ * A campaign's totals over EVERYONE who scored — no names, no rows.
+ *
+ * Scoring counts everyone and only display is gated, so this is the honest
+ * size of a campaign: the public board's rows would undercount it by every
+ * member who has not published a passport.
+ *
+ * A CLOSED campaign answers from `campaign_results`, the numbers that were
+ * frozen and published; recomputing them live could disagree with the results
+ * page after an erasure. For a city board those rows are the municipalities
+ * that cleared the k-anonymity floor, so the total is of what was published.
+ */
+export async function campaignTotals(
+  db: SqlRunner,
+  campaign: CampaignRow,
+  options: StandingsOptions = {},
+): Promise<CampaignTotals> {
+  if (campaign.status === 'closed') {
+    const frozen = await db.execute(sql`
+      SELECT coalesce(sum(r.score), 0)::int AS score,
+             coalesce(sum(r.member_count), 0)::int AS participants
+      FROM campaign_results r
+      WHERE r.campaign_id = ${campaign.id}::uuid
+    `);
+    const row = frozen.rows[0] ?? {};
+    return {
+      score: Number(row.score ?? 0),
+      events: null,
+      participants: Number(row.participants ?? 0),
+    };
+  }
+
+  const totals = memberTotals(campaign, options.timeZone ?? SOFIA_TZ);
+  const live = await db.execute(sql`
+    SELECT coalesce(sum(t.score), 0)::int AS score,
+           coalesce(sum(t.events), 0)::int AS events,
+           count(*)::int AS participants
+    FROM (${totals}) t
+  `);
+  const row = live.rows[0] ?? {};
+  return {
+    score: Number(row.score ?? 0),
+    events: Number(row.events ?? 0),
+    participants: Number(row.participants ?? 0),
+  };
+}
+
 export interface CloseReport {
   frozenRows: number;
   alreadyClosed: boolean;

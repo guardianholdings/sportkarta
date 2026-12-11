@@ -4,6 +4,7 @@ import { GRANT_REPORT } from './grant.js';
 import { dayRangePeriod, previousQuarter, quarterOf, quarterPeriod } from './period.js';
 import { QUARTERLY_REPORT } from './quarterly.js';
 import { QUARTERLY_REPORT as QUARTERLY_AGAIN } from './quarterly.js';
+import { SPONSOR_REPORT } from './sponsor.js';
 import {
   isSuppressed,
   renderReportCsv,
@@ -30,7 +31,7 @@ import {
  * db/src/reports/reconcile.test.ts, because only a database can make it.
  */
 
-const DEFINITIONS: ReportDefinition[] = [GRANT_REPORT, QUARTERLY_REPORT];
+const DEFINITIONS: ReportDefinition[] = [GRANT_REPORT, QUARTERLY_REPORT, SPONSOR_REPORT];
 
 const METRIC_CASES = DEFINITIONS.flatMap((definition) =>
   allMetrics(definition).map(({ metric }) => ({
@@ -126,6 +127,46 @@ describe('every figure is traceable and safe', () => {
       for (const name of placeholdersIn(metric.sql)) {
         expect(ALLOWED_PLACEHOLDERS as readonly string[]).toContain(name);
       }
+    }
+  });
+});
+
+describe('the sponsor report is about one sponsor, and is read by a company', () => {
+  it('scopes every figure by the sponsor and by the period', () => {
+    // A figure without `:partner` would hand one company the whole platform's
+    // number under its own name.
+    const metrics = allMetrics(SPONSOR_REPORT);
+    expect(metrics.length).toBeGreaterThan(3);
+    for (const { metric } of metrics) {
+      expect(placeholdersIn(metric.sql), metric.id).toEqual(
+        expect.arrayContaining(['partner', 'from', 'to']),
+      );
+    }
+  });
+
+  it('keeps `:partner` out of the other reports', () => {
+    for (const definition of [GRANT_REPORT, QUARTERLY_REPORT]) {
+      for (const { metric } of allMetrics(definition)) {
+        expect(placeholdersIn(metric.sql), `${definition.id}.${metric.id}`).not.toContain(
+          'partner',
+        );
+      }
+    }
+  });
+
+  it('withholds a count of people below the floor, as the public quarterly does', () => {
+    expect(SPONSOR_REPORT.suppressSmallCounts).toBe(true);
+    const people = allMetrics(SPONSOR_REPORT).find(({ metric }) => metric.personDerived)?.metric;
+    if (!people) throw new Error('fixture: the sponsor report has no person-derived metric');
+    expect(isSuppressed(SPONSOR_REPORT, people, MIN_DISCLOSED - 1)).toBe(true);
+    expect(isSuppressed(SPONSOR_REPORT, people, MIN_DISCLOSED)).toBe(false);
+    expect(isSuppressed(SPONSOR_REPORT, people, 0)).toBe(false);
+  });
+
+  it('counts adopted facilities the public map shows, and only those', () => {
+    for (const { metric } of allMetrics(SPONSOR_REPORT)) {
+      if (!metric.id.startsWith('adopted_')) continue;
+      expect(metric.sql, metric.id).toContain("f.status <> 'gone'");
     }
   });
 });

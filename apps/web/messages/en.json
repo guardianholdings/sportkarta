@@ -3342,6 +3342,33 @@
     "homeAll": "All partners and sponsors",
     "since": "Sponsor since {year}",
     "founding": "Founding sponsor, since {year}",
+    "sponsorPage": {
+      "metaTitle": "{name} — {role} of POPS",
+      "metaDescription": "What {name} supports at POPS and what has happened with that support — in numbers computed from the platform's own data.",
+      "back": "← All partners and sponsors",
+      "role_headline": "General sponsor",
+      "role_category": "Sponsor",
+      "visit": "Visit {name}",
+      "figuresTitle": "The support in numbers",
+      "figuresNote": "The numbers cover {date} to today and are computed straight from the platform's data. Counts of people below five are not shown.",
+      "underFive": "under 5",
+      "figure": {
+        "adopted_facilities": "Adopted facilities",
+        "adopted_verified": "Of them, checked on site",
+        "adopted_condition_reports": "Condition reports about them",
+        "adopted_sessions_held": "Games at these facilities",
+        "adopted_attendance_qr": "Attendances confirmed by QR code",
+        "campaigns_sponsored": "Campaigns supported"
+      },
+      "campaignsTitle": "Campaigns",
+      "campaignActions": "{count, plural, one {# action} other {# actions}}",
+      "campaignParticipants": "{count, plural, one {# participant} other {# participants}}",
+      "campaignFewParticipants": "under 5 participants",
+      "adoptedTitle": "Adopted facilities",
+      "adoptedLead": "An adoption runs for a set term and is marked on each facility's own page.",
+      "adoptedMore": "and {count} more",
+      "wholePlatform": "Supports the platform as a whole — the map, the games and the sports passport, which stay free for everyone."
+    },
     "contactFallback": "Ways to reach us are on the <contact>Contact</contact> page."
   },
   "Podkrepi": {

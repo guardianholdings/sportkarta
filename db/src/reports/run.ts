@@ -74,6 +74,11 @@ export interface RunScope {
   to: Date;
   /** Municipality id, or null for the national scope. */
   municipalityId: number | null;
+  /**
+   * The sponsor a `:partner` figure is about. Only the sponsor report binds it;
+   * left out, it binds NULL, which matches no partner rather than every one.
+   */
+  partnerId?: number | null;
 }
 
 interface Queryable {
@@ -84,6 +89,7 @@ function valuesFor(order: string[], scope: RunScope): unknown[] {
   return order.map((name) => {
     if (name === 'from') return scope.from;
     if (name === 'to') return scope.to;
+    if (name === 'partner') return scope.partnerId ?? null;
     return scope.municipalityId;
   });
 }

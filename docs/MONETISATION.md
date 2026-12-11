@@ -487,6 +487,17 @@ passport pages (a corporate logo on a page about a possibly-minor member),
 hold mayors accountable is untenable),
 `/danni`, and the map page (which composes its own shell and stays clean).
 
+**A sponsor's own page (2026-12-11, sponsor packages step 2):**
+`/partnyori/[slug]` exists for the `headline` and `category` tiers only, and
+only while the row is renderable (`publicSponsor` in `apps/web/lib/partners.ts`
+embeds `PARTNER_RENDERABLE`), so it disappears with the listing. It shows what
+the support is attached to — campaigns, adopted facilities — and figures from
+the `SPONSOR_REPORT` catalogue (`lib/src/reports/sponsor.ts`): activity at what
+the sponsor supports, never an audience. There is still no impression or click
+counter; a count of people below 5 is withheld; an adoption is credited only
+for the days it was in force. It is the page a sponsor links to from their own
+site, and the same figures feed the printed sponsor report.
+
 **Tests**: i18n parity picks the new namespaces up automatically; e2e crawl
 covers the new footer-linked pages automatically; add a unit test on the
 partner-input builder and a route test asserting the logo route 404s for

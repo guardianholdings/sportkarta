@@ -3,6 +3,7 @@ import {
   dayRangePeriod,
   GRANT_REPORT,
   QUARTERLY_REPORT,
+  SPONSOR_REPORT,
 } from '@sportkarta/lib/reports';
 import { PUBLIC_FACILITY_PREDICATE } from '@sportkarta/lib/opendata';
 import pg from 'pg';
@@ -48,6 +49,9 @@ describe('report catalogues compile safely (no database required)', () => {
     }).not.toThrow();
     expect(() => {
       assertReportSafe(QUARTERLY_REPORT);
+    }).not.toThrow();
+    expect(() => {
+      assertReportSafe(SPONSOR_REPORT);
     }).not.toThrow();
   });
 
@@ -285,6 +289,96 @@ describe.skipIf(!url)('report figures against the real database', () => {
       expect(values.get('facilities_verified'), 'facilities_verified').toBe(1);
       expect(values.get('condition_reports'), 'condition_reports').toBe(1);
       expect(values.get('contributors_active'), 'contributors_active').toBe(1);
+    } finally {
+      await client.query('ROLLBACK');
+    }
+  });
+
+  it('credits a sponsor with an adopted facility only for the days of the adoption', async () => {
+    await client.query('BEGIN');
+    try {
+      const stamp = String(Date.now()).slice(-8);
+      await buildFixture(stamp);
+      const facilities = await client.query<{ id: string; slug: string }>(
+        `SELECT id, slug FROM facilities WHERE slug = ANY($1::text[]) ORDER BY slug`,
+        [[`rpt-${stamp}-0`, `rpt-${stamp}-1`]],
+      );
+      const [first, second] = facilities.rows;
+      if (!first || !second) throw new Error('fixture facilities not found');
+
+      const partners: number[] = [];
+      for (const suffix of ['a', 'b']) {
+        const partner = await client.query<{ id: string }>(
+          `INSERT INTO partners (slug, tier, name_bg, visible)
+           VALUES ($1, 'category', $2, true) RETURNING id`,
+          [`rpt-sponsor-${stamp}-${suffix}`, `Отчетен спонсор ${suffix}`],
+        );
+        partners.push(Number(partner.rows[0]?.id));
+      }
+      const [sponsor, bystander] = partners;
+      if (sponsor === undefined || bystander === undefined) throw new Error('fixture partners');
+
+      // The fixture: at facility 0 a crowd edit on the 14th, a game with one QR
+      // check-in on the 15th and a cancelled game on the 22nd; at facility 1 a
+      // game on the 15th and a condition report on the 16th.
+      //   facility 0 is adopted from the 15th — the edit on the 14th is before it;
+      //   facility 1 is adopted until the 15th — the report on the 16th is after it.
+      const adoption = await client.query<{ id: string }>(
+        `INSERT INTO facility_sponsorships (facility_id, partner_id, starts_on, ends_on)
+         VALUES ($1, $2, '2025-09-15', '2025-09-30') RETURNING id`,
+        [first.id, sponsor],
+      );
+      await client.query(
+        `INSERT INTO facility_sponsorships (facility_id, partner_id, starts_on, ends_on)
+         VALUES ($1, $2, '2025-09-01', '2025-09-15')`,
+        [second.id, sponsor],
+      );
+
+      const period = dayRangePeriod('2025-09-01', '2025-09-30');
+      const valuesFor = async (partnerId: number | null): Promise<Map<string, number | null>> => {
+        const data = await runReport(
+          asQueryable(client),
+          SPONSOR_REPORT,
+          { from: period.from, to: period.to, municipalityId: null, partnerId },
+          null,
+        );
+        return new Map(data.metrics.map((m) => [m.metricId, m.value]));
+      };
+
+      const values = await valuesFor(sponsor);
+      expect(values.get('adopted_facilities'), 'adopted_facilities').toBe(2);
+      // Both games on the 15th count: the first day of one adoption and the
+      // last day of the other are both inside. The cancelled game does not.
+      expect(values.get('adopted_sessions_held'), 'adopted_sessions_held').toBe(2);
+      // One QR check-in; the organiser-marked and the self-attested are not evidence.
+      expect(values.get('adopted_attendance_qr'), 'adopted_attendance_qr').toBe(1);
+      // The day before an adoption and the day after one are not the sponsor's.
+      expect(values.get('adopted_verified'), 'adopted_verified').toBe(0);
+      expect(values.get('adopted_condition_reports'), 'adopted_condition_reports').toBe(0);
+      expect(values.get('campaigns_sponsored'), 'campaigns_sponsored').toBe(0);
+
+      // Move the first adoption's start back over the 14th and the edit counts.
+      await client.query(
+        `UPDATE facility_sponsorships SET starts_on = '2025-09-01' WHERE id = $1`,
+        [adoption.rows[0]?.id],
+      );
+      expect((await valuesFor(sponsor)).get('adopted_verified'), 'adopted_verified').toBe(1);
+
+      // Another partner, and no partner at all, are credited with none of it.
+      for (const other of [bystander, null]) {
+        const none = await valuesFor(other);
+        for (const [id, value] of none) expect(value, `${String(other)} ${id}`).toBe(0);
+      }
+
+      // A period before the adoptions sees no adopted facility.
+      const earlier = dayRangePeriod('2025-08-01', '2025-08-31');
+      const before = await runReport(
+        asQueryable(client),
+        SPONSOR_REPORT,
+        { from: earlier.from, to: earlier.to, municipalityId: null, partnerId: sponsor },
+        null,
+      );
+      expect(before.metrics.find((m) => m.metricId === 'adopted_facilities')?.value).toBe(0);
     } finally {
       await client.query('ROLLBACK');
     }

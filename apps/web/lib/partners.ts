@@ -272,6 +272,45 @@ export async function campaignSponsor(
   return row ? toPartner(row) : null;
 }
 
+/**
+ * The sponsor a PUBLIC page of their own is about (`/partnyori/[slug]`), or null.
+ *
+ * The renderability rule once more, so a hidden or lapsed sponsor's page is a
+ * 404 the moment `/partnyori` stops listing them — a page that outlived the
+ * listing would be the one place a withdrawn sponsor kept standing. And the two
+ * sponsor tiers only: a supporter bought a listing, an institution is never
+ * invoiced, an advertiser bought a slot. None of them was sold a page.
+ *
+ * Not `partnerBySlug` below, which is the ADMIN read: it answers for drafts.
+ */
+export async function publicSponsor(db: SqlRunner, slug: string): Promise<PartnerRow | null> {
+  const result = await db.execute(sql`
+    SELECT ${COLUMNS} FROM partners p
+     WHERE p.slug = ${slug} AND ${PARTNER_RENDERABLE} AND p.tier IN ('headline', 'category')
+  `);
+  const row = result.rows[0];
+  return row ? toPartner(row) : null;
+}
+
+/** Whether a listed partner has a public page of their own. */
+export function hasSponsorPage(partner: Pick<PartnerRow, 'tier'>): boolean {
+  return partner.tier === 'headline' || partner.tier === 'category';
+}
+
+/**
+ * The slugs whose sponsor page exists today, for the sitemap — the same two
+ * conditions `publicSponsor` answers by, so the sitemap never lists a page
+ * that would be a 404 when it was written.
+ */
+export async function sponsorPageSlugs(db: SqlRunner): Promise<string[]> {
+  const result = await db.execute(sql`
+    SELECT p.slug FROM partners p
+     WHERE ${PARTNER_RENDERABLE} AND p.tier IN ('headline', 'category')
+     ORDER BY p.slug
+  `);
+  return result.rows.map((row) => String(row.slug));
+}
+
 export async function partnerBySlug(db: SqlRunner, slug: string): Promise<PartnerRow | null> {
   const result = await db.execute(sql`SELECT ${COLUMNS} FROM partners WHERE slug = ${slug}`);
   const row = result.rows[0];

@@ -1,0 +1,189 @@
+import { PUBLIC_FACILITY_PREDICATE } from '../opendata/schema.js';
+
+import type { ReportDefinition } from './schema.js';
+
+/**
+ * What one sponsor's support is attached to, in numbers (sponsor packages,
+ * operator decision 2026-12-11; docs/MONETISATION.md §Ongoing, "deliverable
+ * report").
+ *
+ * ONE DEFINITION, TWO READERS. The sponsor's public page (`/partnyori/[slug]`)
+ * and the printed sponsor report both run this catalogue, so the number a
+ * company links to from its own site is the number in the document it files,
+ * and each comes with its SQL in the methodology section.
+ *
+ * WHAT IS COUNTED IS ACTIVITY AT WHAT THE SPONSOR SUPPORTS, NEVER AN AUDIENCE.
+ * There is no figure here for how many people saw a logo: nothing on the
+ * platform counts that (components/ads/ad-slot.tsx), and this file is not the
+ * place where it starts. Page totals, where a report shows them, come from the
+ * site's own statistics as whole-page numbers.
+ *
+ * AN ADOPTION IS CREDITED ONLY FOR ITS OWN DAYS. A game at a facility counts
+ * for the sponsor when it happened while the adoption was in force — both ends
+ * inclusive, civil Sofia days, the same reading the facility page prints
+ * («договорена до …»). Without that, a company adopting a busy court in June
+ * would be handed its whole spring.
+ *
+ * SUPPRESSED LIKE THE PUBLIC QUARTERLY REPORT. The document goes to a company,
+ * not to an authority with a lawful basis for a person-level total, and the
+ * page is read by anyone: a count of people below MIN_DISCLOSED at a named
+ * facility is close enough to a name.
+ *
+ * Scoped by `:partner` and the half-open window `:from`..`:to`. The public
+ * facility predicate is embedded, so a facility the map would not show cannot
+ * be counted for a sponsor either.
+ */
+
+/** The sponsor's adoptions, over facilities the public map shows. Aliases: fs, f. */
+const ADOPTED_BY_PARTNER = `fs.partner_id = :partner::bigint AND ${PUBLIC_FACILITY_PREDICATE}`;
+
+/** An instant falls on a day the adoption it is credited to was in force. */
+function duringAdoption(column: string): string {
+  return `(${column} AT TIME ZONE 'Europe/Sofia')::date BETWEEN fs.starts_on AND fs.ends_on`;
+}
+
+/**
+ * A window of civil dates, both inclusive, overlaps the reporting window.
+ * `:to` is exclusive and is a Sofia midnight, so its civil date is the day
+ * AFTER the last one reported — hence the strict `<`.
+ */
+function overlapsPeriod(startsOn: string, endsOn: string): string {
+  return `${startsOn} < (:to::timestamptz AT TIME ZONE 'Europe/Sofia')::date AND ${endsOn} >= (:from::timestamptz AT TIME ZONE 'Europe/Sofia')::date`;
+}
+
+export const SPONSOR_REPORT: ReportDefinition = {
+  id: 'sponsor',
+  titleBg: 'Отчет за спонсор',
+  preambleBg:
+    'Показатели за подкрепата на един спонсор през посочения период: съоръженията, които е осиновил, и кампаниите, които подкрепя. Дейността на едно съоръжение се брои само за дните, в които осиновяването му е било в сила. Документът съдържа само броеве — в него няма имена и редове за отделни лица, а брой хора под 5 не се показва. Всяко число е придружено от заявката, с която е получено (раздел „Методология“), така че да може да бъде проверено независимо.',
+  // Read by a company and, on the sponsor's page, by anyone.
+  suppressSmallCounts: true,
+  // One sponsor, the whole country: there is no municipal variant to add up.
+  municipalityScoped: false,
+  sections: [
+    {
+      id: 'adoptions',
+      titleBg: 'Осиновени съоръжения',
+      metrics: [
+        {
+          id: 'adopted_facilities',
+          labelBg: 'Осиновени съоръжения',
+          definitionBg:
+            'Различни съоръжения, осиновени от спонсора, за които осиновяването е било в сила поне един ден от периода. Броят се само съоръжения, видими на публичната карта.',
+          unit: 'count',
+          additive: true,
+          personDerived: false,
+          sql: `
+            SELECT count(DISTINCT fs.facility_id)::int AS value
+            FROM facility_sponsorships fs
+            JOIN facilities f ON f.id = fs.facility_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND ${overlapsPeriod('fs.starts_on', 'fs.ends_on')}
+          `,
+        },
+        {
+          id: 'adopted_verified',
+          labelBg: 'Осиновени съоръжения с проверка на място',
+          definitionBg:
+            'Различни осиновени съоръжения, за които в периода, докато осиновяването е в сила, е вписана проверка от регистриран доброволец. Броят се съоръженията, а не проверките.',
+          unit: 'count',
+          additive: true,
+          personDerived: false,
+          sql: `
+            SELECT count(DISTINCT e.facility_id)::int AS value
+            FROM facility_edits e
+            JOIN facility_sponsorships fs ON fs.facility_id = e.facility_id
+            JOIN facilities f ON f.id = fs.facility_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND e.created_at >= :from AND e.created_at < :to
+              AND e.actor IS NOT NULL
+              AND e.source = 'crowd'
+              AND ${duringAdoption('e.created_at')}
+          `,
+        },
+        {
+          id: 'adopted_condition_reports',
+          labelBg: 'Сигнали за състоянието на осиновените съоръжения',
+          definitionBg:
+            'Сигнали за състоянието на осиновено съоръжение, подадени в периода, докато осиновяването е в сила.',
+          unit: 'count',
+          additive: true,
+          personDerived: false,
+          sql: `
+            SELECT count(*)::int AS value
+            FROM facility_condition_reports r
+            JOIN facility_sponsorships fs ON fs.facility_id = r.facility_id
+            JOIN facilities f ON f.id = fs.facility_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND r.created_at >= :from AND r.created_at < :to
+              AND ${duringAdoption('r.created_at')}
+          `,
+        },
+        {
+          id: 'adopted_sessions_held',
+          labelBg: 'Проведени игри на осиновените съоръжения',
+          definitionBg:
+            'Игри на осиновено съоръжение с начален час в периода и в ден, в който осиновяването е в сила. Отменените игри се изключват — те не са проведени.',
+          unit: 'count',
+          additive: true,
+          personDerived: false,
+          sql: `
+            SELECT count(*)::int AS value
+            FROM play_session_occurrences o
+            JOIN play_sessions s ON s.id = o.session_id
+            JOIN facility_sponsorships fs ON fs.facility_id = s.facility_id
+            JOIN facilities f ON f.id = fs.facility_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND o.starts_at >= :from AND o.starts_at < :to
+              AND o.status <> 'cancelled'
+              AND ${duringAdoption('o.starts_at')}
+          `,
+        },
+        {
+          id: 'adopted_attendance_qr',
+          labelBg: 'Присъствия на тези игри, потвърдени с QR код',
+          definitionBg:
+            'Присъствия на игрите от горния ред, потвърдени чрез подписан QR код, показан от организатора на място. Това е единственият вид присъствие, който системата приема за доказано.',
+          unit: 'count',
+          additive: true,
+          personDerived: true,
+          sql: `
+            SELECT count(*)::int AS value
+            FROM play_session_checkins c
+            JOIN play_session_occurrences o ON o.id = c.occurrence_id
+            JOIN play_sessions s ON s.id = o.session_id
+            JOIN facility_sponsorships fs ON fs.facility_id = s.facility_id
+            JOIN facilities f ON f.id = fs.facility_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND o.starts_at >= :from AND o.starts_at < :to
+              AND o.status <> 'cancelled'
+              AND c.method = 'qr'
+              AND ${duringAdoption('o.starts_at')}
+          `,
+        },
+      ],
+    },
+    {
+      id: 'campaigns',
+      titleBg: 'Кампании',
+      metrics: [
+        {
+          id: 'campaigns_sponsored',
+          labelBg: 'Кампании с подкрепата на спонсора',
+          definitionBg:
+            'Обявени или приключени кампании, чийто спонсор е този партньор и чийто срок се застъпва с периода. Точките и участниците на всяка кампания се отчитат по нейните собствени публикувани правила.',
+          unit: 'count',
+          additive: true,
+          personDerived: false,
+          sql: `
+            SELECT count(*)::int AS value
+            FROM campaigns c
+            WHERE c.partner_id = :partner::bigint
+              AND c.status IN ('published', 'closed')
+              AND ${overlapsPeriod('c.starts_on', 'c.ends_on')}
+          `,
+        },
+      ],
+    },
+  ],
+};

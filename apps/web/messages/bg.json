@@ -3342,6 +3342,33 @@
     "homeAll": "Всички партньори и спонсори",
     "since": "Спонсор от {year} г.",
     "founding": "Спонсор-основател, от {year} г.",
+    "sponsorPage": {
+      "metaTitle": "{name} — {role} на POPS",
+      "metaDescription": "Какво подкрепя {name} в POPS и какво се случва с тази подкрепа — в числа, които се смятат от данните на платформата.",
+      "back": "← Всички партньори и спонсори",
+      "role_headline": "Генерален спонсор",
+      "role_category": "Спонсор",
+      "visit": "Към сайта на {name}",
+      "figuresTitle": "Подкрепата в числа",
+      "figuresNote": "Числата са за времето от {date} до днес и се смятат направо от данните на платформата. Брой хора под пет не показваме.",
+      "underFive": "под 5",
+      "figure": {
+        "adopted_facilities": "Осиновени съоръжения",
+        "adopted_verified": "От тях проверени на място",
+        "adopted_condition_reports": "Сигнали за състоянието им",
+        "adopted_sessions_held": "Игри на тези съоръжения",
+        "adopted_attendance_qr": "Присъствия, потвърдени с QR код",
+        "campaigns_sponsored": "Подкрепени кампании"
+      },
+      "campaignsTitle": "Кампании",
+      "campaignActions": "{count, plural, one {# действие} other {# действия}}",
+      "campaignParticipants": "{count, plural, one {# участник} other {# участници}}",
+      "campaignFewParticipants": "под 5 участници",
+      "adoptedTitle": "Осиновени съоръжения",
+      "adoptedLead": "Осиновяването е за определен срок и е отбелязано на страницата на всяко съоръжение.",
+      "adoptedMore": "и още {count}",
+      "wholePlatform": "Подкрепя платформата като цяло — картата, игрите и спортния паспорт, които остават безплатни за всички."
+    },
     "contactFallback": "Начините да се свържете с нас са на страницата <contact>„Контакт“</contact>."
   },
   "Podkrepi": {
