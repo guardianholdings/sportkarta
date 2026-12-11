@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-import { ogFonts } from './fonts';
+import { OG_DISPLAY, OG_MONO, OG_SANS, ogFonts } from './fonts';
 import { ogImageCache, ogImageKey } from './image-cache';
 import { OG_PALETTE } from './palette';
 
@@ -36,24 +36,48 @@ export const OG_SIZE = { width: 1200, height: 630 } as const;
 export const OG_MISSING = '—';
 
 /**
- * The cache header of an image that NAMES A SPONSOR: public, for one hour.
+ * The cache header of an image that CAN NAME A SPONSOR: public, for one hour.
  *
- * `ImageResponse` defaults to a one-year immutable copy. On a card carrying
- * «С подкрепата на X» that would keep a withdrawn sponsor's name at every CDN
- * edge for a year, against the rule that hiding a partner withdraws them
- * everywhere at once (lib/partners.ts). An hour is what the hour-cached pages
- * that carry sponsor content already live with. What a messenger has ALREADY
- * fetched into a sent message is outside anybody's reach, sponsor or not.
+ * `ImageResponse` defaults to a one-year immutable copy. WHERE THE COPIES ARE:
+ * not at the CDN (deploy/Caddyfile tells Cloudflare to store nothing under
+ * /og/) and not at the origin for long (the read is per request, and the
+ * in-process cache is keyed by content, so the next request after a sponsor is
+ * hidden draws the image without them). They are in the browsers and scrapers
+ * that fetched the address — and those would otherwise keep it for a year.
+ *
+ * So the hour belongs to the SURFACE, not to whether a sponsor was found this
+ * time (`sponsorable`): a campaign's image fetched before its sponsor was
+ * attached must not be kept sponsor-less for a year either, and a failed read
+ * must not buy the plain image a year. What a messenger has already put into a
+ * sent message is outside anybody's reach, sponsor or not.
  */
 export const SPONSORED_IMAGE_HEADERS = { 'Cache-Control': 'public, max-age=3600' } as const;
 
 /**
- * A sponsor's name as one line of an image. A name may be 120 characters; the
- * footer row has room for about forty before it would run under the wordmark.
+ * A sponsor's name, trimmed and cut to a sane length BY CHARACTER (never
+ * through the middle of one). The line it goes into is clipped by width in the
+ * renderers; this only keeps a 120-character name from being laid out at all.
  */
 export function sponsorName(name: string, max = 40): string {
-  const trimmed = name.trim();
-  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1).trimEnd()}…`;
+  const characters = Array.from(name.trim());
+  if (characters.length <= max) return characters.join('');
+  return `${characters
+    .slice(0, max - 1)
+    .join('')
+    .trimEnd()}…`;
+}
+
+/** A sponsor and a person-scoped image are never the same image. */
+export function assertNoSponsorOnPrivateImage(input: {
+  supportedBy?: string | null;
+  sponsorable?: boolean;
+  headers?: Record<string, string>;
+}): void {
+  if (input.headers && (input.supportedBy || input.sponsorable)) {
+    throw new Error(
+      'a headers override means a person-scoped image, and those never name a sponsor',
+    );
+  }
 }
 
 export interface OgStat {
@@ -76,9 +100,15 @@ export interface OgCardInput {
    * rule (`campaignSponsor`, `facilitySponsor`). The routes under
    * `app/og/lichen/` draw a member's own card and never pass it: a company's
    * name does not go on a picture of a person (tests/og-sponsor.test.ts).
-   * Setting it shortens the cache — see SPONSORED_IMAGE_HEADERS.
+   * The renderer REFUSES it together with a `headers` override.
    */
   supportedBy?: string | null;
+  /**
+   * This image is of a thing that can have a sponsor (a campaign, a facility),
+   * whether or not it has one now: it is served for an hour instead of a year.
+   * See SPONSORED_IMAGE_HEADERS.
+   */
+  sponsorable?: boolean;
   /**
    * OSM/Protomaps credit. REQUIRED on any card naming a mapped place — the
    * attribution rule applies to every map view and export, and a facility card
@@ -107,9 +137,9 @@ export interface OgCardInput {
 export function renderOgCard(input: OgCardInput): ImageResponse {
   const accent = input.accent ?? OG_PALETTE.brand;
   const stats = input.stats ?? [];
-  // A person-scoped override always wins; otherwise a sponsored card is the
-  // only public one that may not be kept for a year.
-  const headers = input.headers ?? (input.supportedBy ? SPONSORED_IMAGE_HEADERS : undefined);
+  assertNoSponsorOnPrivateImage(input);
+  const headers =
+    input.headers ?? (input.sponsorable || input.supportedBy ? SPONSORED_IMAGE_HEADERS : undefined);
 
   return new ImageResponse(
     <div
@@ -118,7 +148,7 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
         height: '630px',
         display: 'flex',
         background: OG_PALETTE.paper,
-        fontFamily: 'Golos Text',
+        fontFamily: OG_SANS,
       }}
     >
       {/* The one graphic constant that makes the six cards a set. */}
@@ -138,7 +168,7 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
             <div
               style={{
                 display: 'flex',
-                fontFamily: 'JetBrains Mono',
+                fontFamily: OG_MONO,
                 fontSize: 24,
                 letterSpacing: '3.4px',
                 color: OG_PALETTE.textMuted,
@@ -155,7 +185,7 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
               // Unbounded (the display face) runs ~25% wider than a text
               // sans at the same size — 58px keeps roughly the char-per-line
               // budget the 68px Manrope title had.
-              fontFamily: 'Unbounded',
+              fontFamily: OG_DISPLAY,
               fontSize: 58,
               fontWeight: 700,
               lineHeight: 1.1,
@@ -193,7 +223,7 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
                 <div
                   style={{
                     display: 'flex',
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: OG_MONO,
                     fontSize: 56,
                     color: OG_PALETTE.ink,
                   }}
@@ -214,9 +244,13 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
               display: 'flex',
               flex: 1,
               // The wordmark is the LOGOTYPE: always the display face.
-              fontFamily: 'Unbounded',
+              fontFamily: OG_DISPLAY,
               fontSize: 24,
               fontWeight: 800,
+              // One line, with air before whatever stands to its right: next
+              // to a sponsor line it must not read as one sentence with it.
+              whiteSpace: 'nowrap',
+              marginRight: '40px',
               color: OG_PALETTE.brand,
             }}
           >
@@ -225,7 +259,19 @@ export function renderOgCard(input: OgCardInput): ImageResponse {
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
             {input.supportedBy ? (
               <div
-                style={{ display: 'flex', fontSize: 22, fontWeight: 600, color: OG_PALETTE.ink }}
+                style={{
+                  // `block`, not flex: a text box is what an ellipsis cuts.
+                  display: 'block',
+                  fontSize: 22,
+                  fontWeight: 600,
+                  color: OG_PALETTE.ink,
+                  // Clipped by WIDTH: what is left of the row beside the
+                  // wordmark at its widest («Повече от просто спорт»).
+                  maxWidth: '560px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
               >
                 {input.supportedBy}
               </div>

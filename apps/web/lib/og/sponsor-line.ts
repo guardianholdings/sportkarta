@@ -18,8 +18,18 @@ import { sponsorName } from './card';
  *
  * A failed read draws the image WITHOUT a sponsor rather than failing it: a
  * link preview that 500s is a broken share for everybody, and a missing line
- * claims nothing.
+ * claims nothing. It is LOGGED — the message only, never a name — because a
+ * broken partners query would otherwise take every sponsor off every image
+ * without a sound.
  */
+function readFailed(what: string, error: unknown): null {
+  console.error(
+    `[og] ${what} sponsor read failed:`,
+    error instanceof Error ? error.message : 'unknown error',
+  );
+  return null;
+}
+
 export async function campaignSponsorName(
   partnerId: number | null,
   locale: string,
@@ -29,8 +39,8 @@ export async function campaignSponsorName(
     const sponsor = await campaignSponsor(getDb(), partnerId);
     if (!sponsor) return null;
     return sponsorName(partnerText(sponsor.nameBg, sponsor.nameEn, locale) ?? sponsor.nameBg);
-  } catch {
-    return null;
+  } catch (error) {
+    return readFailed('campaign', error);
   }
 }
 
@@ -42,7 +52,7 @@ export async function facilitySponsorName(
     const sponsor = await facilitySponsor(getDb(), facilityId);
     if (!sponsor) return null;
     return sponsorName(partnerText(sponsor.nameBg, sponsor.nameEn, locale) ?? sponsor.nameBg);
-  } catch {
-    return null;
+  } catch (error) {
+    return readFailed('facility', error);
   }
 }

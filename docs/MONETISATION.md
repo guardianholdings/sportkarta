@@ -511,8 +511,10 @@ given, and its note says it counts pages opened, never a logo seen or clicked.
 **Share images (2026-12-11, step 4).** A campaign's link preview and story
 image, and an adopted facility's link preview, carry «С подкрепата на X» — the
 name, no logo. A member's own images (`app/og/lichen/`) never do. An image
-that names a sponsor is cached for an hour, not a year. The site-wide preview
-card stays brand-only until the operator decides otherwise.
+of a campaign or a facility may be kept by a browser or a scraper for an
+hour, not a year (no CDN edge stores them, and the origin redraws on the next
+request after a sponsor is hidden). The site-wide preview card stays
+brand-only until the operator decides otherwise.
 
 **Tests**: i18n parity picks the new namespaces up automatically; e2e crawl
 covers the new footer-linked pages automatically; add a unit test on the

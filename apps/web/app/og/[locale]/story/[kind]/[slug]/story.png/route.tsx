@@ -152,6 +152,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
     title: title || OG_MISSING,
     subtitle: blurb ?? null,
     supportedBy: sponsor ? tOg('supportedBy', { name: sponsor }) : null,
+    sponsorable: true,
     wordmark,
     callToAction,
     // No map data on a campaign story, so no attribution line.

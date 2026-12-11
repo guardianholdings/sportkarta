@@ -73,10 +73,12 @@ export async function GET(_request: Request, { params }: { params: Params }) {
     const found = await getFacilityBySlug(slug);
     if (!found) return new Response('Not found', { status: 404 });
     // The English card names the municipality in English, like the page.
-    const facility = await withLocalizedArea(found, lang);
+    // …and names the company that has adopted the facility, as its page does.
+    const [facility, adopter] = await Promise.all([
+      withLocalizedArea(found, lang),
+      facilitySponsorName(found.id, lang),
+    ]);
     const place = facility.municipalityName ?? facility.quarter;
-    // The company that has adopted this facility, as its own page says.
-    const adopter = await facilitySponsorName(found.id, lang);
     return cachedOgCard({
       // A missing quarter removes the row rather than printing an empty band.
       eyebrow: place,
@@ -84,6 +86,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
       subtitle: facility.sportTypes.map((s) => tSport(s)).join(' · ') || null,
       wordmark,
       supportedBy: adopter ? tOg('supportedBy', { name: adopter }) : null,
+      sponsorable: true,
       // Names a mapped place, so the credit is required.
       attribution,
       accent: OG_PALETTE.brand,
@@ -139,6 +142,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
     title: title || OG_MISSING,
     subtitle: blurb ?? null,
     supportedBy: sponsor ? tOg('supportedBy', { name: sponsor }) : null,
+    sponsorable: true,
     wordmark,
     // No map data on a campaign card, so no attribution line.
     accent: OG_PALETTE.accentDeep,
