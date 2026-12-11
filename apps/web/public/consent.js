@@ -4,7 +4,8 @@
    Personal pages: gtag.js never runs on one. A move into one while it runs switches Google off and loads that
    page afresh; a move out of one loads the public page afresh, so gtag.js starts there with that page's own
    address and title. A referrer that is one of our personal pages is not passed on.
-   Withdrawing: Google off at once, and every _ga cookie deleted.
+   Withdrawing: Google off at once, every _ga cookie deleted, and the page loaded afresh, so gtag.js no longer
+   runs at all. Until the fresh page arrives nothing leaves for Google (guard).
    Non-blocking: small corner card, no overlay, no scroll lock, equal-weight Accept/Decline.
    Re-open: any link to #cookie-settings or [data-cookie-settings], or window.cookieSettings(). */
 (function () {
@@ -29,8 +30,9 @@
   }
   var current = location.pathname, loaded = false, leaving = false;
   function gtag() { w.dataLayer.push(arguments); }
-  // While Google is switched off (a no, or a move into a personal page), nothing leaves for Google: gtag.js
-  // also sends events it queued before, when the page is left.
+  // While Google is switched off (a no, or a move into a personal page), nothing leaves for Google. gtag.js
+  // sends events it queued before when the page is left (beacon, fetch), and on some page loads it also
+  // reports on itself, by image and by script, with the page's address in the last report.
   function guard() {
     var host = /(^|\.)(google-analytics\.com|analytics\.google\.com|googletagmanager\.com|doubleclick\.net)$/;
     function blocked(target) {
@@ -48,6 +50,17 @@
         return blocked(input) ? Promise.resolve(new Response(null, { status: 204 })) : get.apply(w, arguments);
       };
     }
+    // Images, scripts and frames: an address at Google is not set as their .src.
+    [w.HTMLImageElement, w.HTMLScriptElement, w.HTMLIFrameElement].forEach(function (type) {
+      var src = type && Object.getOwnPropertyDescriptor(type.prototype, 'src');
+      if (!src || !src.set) return;
+      Object.defineProperty(type.prototype, 'src', {
+        configurable: true,
+        enumerable: src.enumerable,
+        get: src.get,
+        set: function (value) { if (!blocked(value)) src.set.call(this, value); }
+      });
+    });
   }
   function start() {
     if (loaded) { w[OFF] = false; return; }
@@ -104,10 +117,12 @@
     w.addEventListener('popstate', function () { moveTo(location.pathname); });
     // A page left by fresh() and brought back from the back-forward cache is loaded afresh too.
     w.addEventListener('pageshow', function (e) { if (e.persisted && leaving) location.reload(); });
-    // A no given in another tab switches Google off here as well.
+    // A no given in another tab switches Google off here as well, and loads this page afresh.
     w.addEventListener('storage', function (e) { if (e.key === KEY && e.newValue !== 'y' && loaded) forget(); });
   }
-  // Withdrawing: Google off at once, then every _ga cookie, on this host and on each parent domain.
+  // Withdrawing: Google off at once, then every _ga cookie, on this host and on each parent domain. Where
+  // gtag.js runs, the page is then loaded afresh: switched off it stays in the page, and only a page
+  // without it cannot send anything, however Google's script changes.
   function forget() {
     w[OFF] = true;
     var names = d.cookie.split(';').map(function (part) { return part.split('=')[0].trim(); })
@@ -117,6 +132,7 @@
     names.forEach(function (name) {
       domains.forEach(function (domain) { d.cookie = name + '=; Max-Age=0; path=/' + domain; });
     });
+    if (loaded) fresh();
   }
 
   function lang() {
