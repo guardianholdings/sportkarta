@@ -494,6 +494,53 @@ test.describe('add-facility errors (B)', () => {
 
   // ── Before JavaScript, while the page loads, and the safety net ──
 
+  test('«платен» picked before the page is ready is kept and saved as paid', async ({
+    page,
+  }, testInfo) => {
+    await signIn(page, memberEmail(testInfo), /\/profil/);
+    const { lon, lat } = freshPoint();
+    // A slow phone shows the server's HTML long before its scripts run. Here
+    // the scripts wait for the test, so the choice is made on HTML alone.
+    let letScriptsIn: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letScriptsIn = resolve;
+    });
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/dobavi?lon=${lon}&lat=${lat}`, { waitUntil: 'commit' });
+    const access = page.locator('select[name="access"]');
+    await access.selectOption('paid');
+
+    letScriptsIn();
+    // The hint is React's alone: once it shows, the form has hydrated and has
+    // taken the choice. It used to stay away, with «платен» still in the select.
+    await expect(page.getByText(bg.AddFacility.paidHiddenHint)).toBeVisible();
+    await expect(page.getByText(bg.AddFacility.moderationNoteMap)).toHaveCount(0);
+
+    // The next render used to put the select back on «свободен», and the
+    // first sport tapped is one: the place was then saved as free.
+    const chip = page.getByRole('button', { name: SPORT });
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(access).toHaveValue('paid');
+
+    const name = `E2E B платено рано ${Date.now()}`;
+    await page.locator('input[name="photo"]').setInputFiles({
+      name: 'pitch.jpg',
+      mimeType: 'image/jpeg',
+      buffer: PIXEL_JPEG,
+    });
+    await page.getByLabel(bg.AddFacility.nameLabel).fill(name);
+    await page.getByRole('button', { name: SUBMIT }).click();
+    await page.waitForURL(/\/dobavi\?saved=hidden/);
+    const rows = await query<{ access: string }>(`SELECT access FROM facilities WHERE name = $1`, [
+      name,
+    ]);
+    expect(rows.map((row) => row.access)).toEqual(['paid']);
+  });
+
   test('the condition form works before JavaScript: a report sent with JS off is saved', async ({
     page,
     browser,

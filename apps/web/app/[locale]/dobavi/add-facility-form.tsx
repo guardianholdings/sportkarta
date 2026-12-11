@@ -132,6 +132,21 @@ export function AddFacilityForm({
     }
     if (formProps.ref.current) restoreFields(formProps.ref.current, entries, ADD_DOM_FIELDS);
   });
+  // A choice that beat hydration is the browser's own. React leaves the select
+  // as it finds it while it hydrates, but `access` still said «свободен»: with
+  // «платен» picked on a slow phone, before the scripts had run, the hint
+  // below stayed away, the next render (the first sport tapped) put the select
+  // back to match, and the place was saved as free and shown as one (found
+  // 2026-12-11, 10 of 10). So the form asks the DOM once, after hydration, and
+  // takes its answer. Only a choice needs taking: «свободен» is what `access`
+  // already says, and what an untouched select shows after the recovery above,
+  // whose kept answer must then stand.
+  const formRef = formProps.ref;
+  useEffect(() => {
+    const picked = formRef.current?.elements.namedItem('access');
+    if (!(picked instanceof HTMLSelectElement) || picked.value === 'free') return;
+    if ((ACCESS_VALUES as readonly string[]).includes(picked.value)) setAccess(picked.value);
+  }, [formRef]);
   const pinField = useRef<HTMLFieldSetElement>(null);
   const sportsField = useRef<HTMLFieldSetElement>(null);
 
