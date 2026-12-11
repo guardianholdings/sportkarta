@@ -123,7 +123,9 @@ export interface SponsorScopeInput {
 export function parseSponsorScope(params: URLSearchParams): SponsorScopeInput {
   const { from, to } = parsePeriod(params);
   const parsed = Number((params.get('partner') ?? '').trim());
-  if (!Number.isInteger(parsed) || parsed <= 0) throw new ReportScopeError('invalidPartner');
+  // Safe, not merely integer: twenty digits parse to a float Postgres then
+  // refuses as out of range for bigint, which is a 500 instead of a message.
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new ReportScopeError('invalidPartner');
   return { from, to, partnerId: parsed };
 }
 
@@ -160,7 +162,11 @@ async function reportPartner(partnerId: number): Promise<ReportPartner> {
 
 export async function buildSponsorReport(scope: SponsorScopeInput): Promise<ReportData> {
   const partner = await reportPartner(scope.partnerId);
-  const data = await sponsorReportData(scope.partnerId, { fromDay: scope.from, toDay: scope.to });
+  const data = await sponsorReportData(
+    scope.partnerId,
+    { fromDay: scope.from, toDay: scope.to },
+    { tables: true },
+  );
   return { ...data, scope: { ...data.scope, partner } };
 }
 

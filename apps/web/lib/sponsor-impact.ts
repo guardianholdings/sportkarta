@@ -53,9 +53,14 @@ export function sponsorPagePeriod(
   return { fromDay: partner.startsOn ?? EARLIEST_DAY, toDay: sofiaDay(now.toISOString()) };
 }
 
+/**
+ * The sponsor report for one partner and one window. `tables` is for the
+ * printed document; the public page shows figures only and leaves them out.
+ */
 export async function sponsorReportData(
   partnerId: number,
   period: SponsorPeriod,
+  options: { tables?: boolean } = {},
 ): Promise<ReportData> {
   const { from, to } = dayRangePeriod(period.fromDay, period.toDay);
   return runReport(
@@ -63,6 +68,8 @@ export async function sponsorReportData(
     SPONSOR_REPORT,
     { from, to, municipalityId: null, partnerId },
     null,
+    new Date(),
+    { tables: options.tables ?? false },
   );
 }
 

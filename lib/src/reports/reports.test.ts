@@ -352,6 +352,10 @@ describe('rendering', () => {
       tables: [],
     });
     expect(html).not.toContain('<script');
+    // And it says so to whatever opens it: nothing but its own inline CSS.
+    expect(html).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
+    );
     expect(html).not.toMatch(/src\s*=\s*["']https?:/i);
     expect(html).not.toMatch(/<link[^>]+stylesheet/i);
     expect(html).toContain('@page');
@@ -451,6 +455,7 @@ describe('the sponsor report as a document', () => {
         rows: [
           {
             facility: 'Игрище „Изток“',
+            quarter: 'Изток',
             municipality: 'Столична',
             starts_on: '01.12.2026',
             ends_on: '31.12.2027',
@@ -480,12 +485,57 @@ describe('the sponsor report as a document', () => {
     expect(html).toContain('<strong>Срок на спонсорството:</strong> от 01.12.2026');
   });
 
-  it('withholds a small count of people and prints the rows of its tables', () => {
+  it('withholds a small count of people, in its own row', () => {
+    // «под 5» also stands in the preamble and the suppression note, so the
+    // assertion is on the figure's own cell: 3 must not be printed there.
+    const qr = allMetrics(SPONSOR_REPORT).find(
+      ({ metric }) => metric.id === 'adopted_attendance_qr',
+    );
+    if (!qr) throw new Error('unreachable');
+    const row = (html: string): string =>
+      html.split('\n').find((line) => line.includes(`<td>${qr.metric.labelBg}</td>`)) ?? '';
+    expect(row(renderReportHtml(SPONSOR_REPORT, data))).toContain(
+      `<tr><td>${qr.metric.labelBg}</td><td class="value">под 5</td></tr>`,
+    );
+    // At the floor the number is printed.
+    const atFloor = {
+      ...data,
+      metrics: data.metrics.map((metric) =>
+        metric.metricId === qr.metric.id ? { ...metric, value: MIN_DISCLOSED } : metric,
+      ),
+    };
+    expect(row(renderReportHtml(SPONSOR_REPORT, atFloor))).toContain(
+      `<td class="value">${String(MIN_DISCLOSED)}</td>`,
+    );
+  });
+
+  it('prints the rows of its tables, escaped, and says so when one is empty', () => {
     const html = renderReportHtml(SPONSOR_REPORT, data);
-    expect(html).toContain('под 5');
     expect(html).toContain('Игрище „Изток“');
     // A table with no rows says so rather than vanishing.
     expect(html).toContain('Няма данни за периода');
+
+    // A facility's name is typed by members: it reaches this document as text.
+    const hostile = renderReportHtml(SPONSOR_REPORT, {
+      ...data,
+      tables: [
+        {
+          tableId: 'adoption_list',
+          rows: [
+            {
+              facility: '<img src=x onerror=alert(1)>',
+              quarter: '"><script>alert(2)</script>',
+              municipality: null,
+              starts_on: '01.12.2026',
+              ends_on: '31.12.2027',
+            },
+          ],
+        },
+      ],
+    });
+    expect(hostile).not.toContain('<img');
+    expect(hostile).not.toContain('<script');
+    expect(hostile).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
   it('leaves the page totals for the operator, and says what they are not', () => {
@@ -498,9 +548,15 @@ describe('the sponsor report as a document', () => {
     for (const row of table.rowsBg) expect(html, row).toContain(row);
     // One empty cell per value column and row — the document never invents a
     // visit count, and nothing on the platform could supply one.
-    const blanks = html.match(/<td class="fill" contenteditable="true"><\/td>/g) ?? [];
+    // Plain text only: a pasted cell cannot bring another page's markup along.
+    const blanks = html.match(/<td class="fill" contenteditable="plaintext-only"><\/td>/g) ?? [];
     expect(blanks).toHaveLength(table.rowsBg.length * (table.columnsBg.length - 1));
+    expect(html).not.toContain('contenteditable="true"');
     expect(table.noteBg).toContain('не показвания или кликвания върху логото');
+    // Only where and when the name stood — and never the sponsor's own page,
+    // whose visits are clicks on the sponsor's card in all but name.
+    expect(table.noteBg).toContain('само за дните от периода');
+    expect(table.rowsBg.join(' ')).not.toContain('Страницата на спонсора');
     // Still a document, not an app: fillable by an attribute, with no script.
     expect(html).not.toContain('<script');
     // The other reports carry no such table.

@@ -38,7 +38,9 @@ import {
  * form is pre-filled only from its own request.
  *
  * The preview renders from the SAME catalogue and the same runner as the
- * downloads, so what the operator checks on screen is what lands in the file.
+ * downloads, so the figures the operator checks on screen are the figures in
+ * the file. The sponsor report's header, its two lists and its fillable table
+ * are in the HTML file only.
  */
 
 type PageParams = Promise<{ locale: string }>;
@@ -173,6 +175,13 @@ export default async function AdminReportsPage({
   }
 
   const grant = kind === 'grant';
+  // Only a sponsor that is in the list may be pre-selected: with an unknown id
+  // the browser would otherwise show the FIRST sponsor as if it had been chosen,
+  // beside an error saying to choose one.
+  const requestedPartner = grant ? '' : (query.get('partner') ?? '');
+  const selectedPartner = sponsors.some((option) => String(option.id) === requestedPartner)
+    ? requestedPartner
+    : '';
   const selectedMunicipality = (grant ? query.get('municipality') : '') || 'all';
   const errorText = error
     ? t(`error${error.charAt(0).toUpperCase()}${error.slice(1)}` as 'errorInvalidPeriod', {
@@ -262,7 +271,10 @@ export default async function AdminReportsPage({
         </>
       )}
 
-      <section aria-labelledby="sponsor-report" className="space-y-6 border-t border-line pt-6">
+      <section
+        aria-labelledby="sponsor-report"
+        className="scroll-mt-4 space-y-6 border-t border-line pt-6"
+      >
         <div className="space-y-2">
           <h2 id="sponsor-report" className="text-h3 font-extrabold tracking-tight text-ink">
             {t('sponsorTitle')}
@@ -275,17 +287,15 @@ export default async function AdminReportsPage({
         ) : (
           <form
             method="get"
+            // The fragment brings the answer back to this form, which sits
+            // below the fold; the fields replace the query as on any GET form.
+            action="#sponsor-report"
             className="flex flex-wrap items-end gap-3 rounded-card border border-line bg-surface p-4 shadow-sm"
           >
             <input type="hidden" name="report" value="sponsor" />
             <label className="flex flex-col gap-1 text-body-sm">
               <span className="font-medium">{t('sponsor')}</span>
-              <select
-                name="partner"
-                required
-                defaultValue={grant ? '' : (query.get('partner') ?? '')}
-                className={FIELD}
-              >
+              <select name="partner" required defaultValue={selectedPartner} className={FIELD}>
                 <option value="" disabled>
                   {t('choosePartner')}
                 </option>
