@@ -26,7 +26,7 @@ const PARTNERS_ADMIN = path.join(APP_DIR, '[locale]', 'admin', '(protected)', 'p
  * line, a facility adoption. Each of them reads `PARTNER_RENDERABLE`.
  */
 const PARTNER_CONTENT =
-  /<AdSlot\b|adSlotProps\(|<HeadlineStrip\b|<CampaignSponsor\b|<FacilitySponsorBlock\b/;
+  /<AdSlot\b|adSlotProps\(|<HeadlineStrip\b|<GeneralSponsors\b|<CampaignSponsor\b|<FacilitySponsorBlock\b/;
 
 /** A page's own source plus the modules it imports from its own folders. */
 function withLocalImports(file: string, source: string): string {

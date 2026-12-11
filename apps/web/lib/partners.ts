@@ -328,6 +328,36 @@ export async function setPartnerLogo(
   `);
 }
 
+/**
+ * The operator's switch for sponsor acknowledgments beside our own content: the
+ * general-sponsor section on the front page and the headline strip. One switch
+ * for both, read at request time. Whether a company's logo stands on our pages
+ * is a brand decision, and creating a partner row for `/partnyori` must not
+ * make it by accident (the AUTH_GOOGLE_ENABLED pattern, shipping off).
+ */
+export function sponsorSurfacesEnabled(): boolean {
+  return process.env.PARTNER_STRIP_ENABLED === 'true';
+}
+
+/** A sponsor who signed by the end of this year is a founding sponsor, for good. */
+export const FOUNDING_SPONSOR_LAST_YEAR = 2027;
+
+/**
+ * "Sponsor since 2027", for the two sponsor tiers only: a supporter bought a
+ * listing and an institution is never invoiced, so neither carries the mark.
+ * Derived from `starts_on`, which a renewal leaves alone, so the year a sponsor
+ * first signed survives every renewal without a column of its own.
+ */
+export function sponsorSince(
+  partner: Pick<PartnerRow, 'tier' | 'startsOn'>,
+): { year: number; founding: boolean } | null {
+  if (partner.tier !== 'headline' && partner.tier !== 'category') return null;
+  if (!partner.startsOn) return null;
+  const year = Number(partner.startsOn.slice(0, 4));
+  if (!Number.isInteger(year)) return null;
+  return { year, founding: year <= FOUNDING_SPONSOR_LAST_YEAR };
+}
+
 /** bg is required, en optional — en readers fall back to Bulgarian. */
 export function partnerText(bg: string | null, en: string | null, locale: string): string | null {
   if (locale === 'en' && en) return en;

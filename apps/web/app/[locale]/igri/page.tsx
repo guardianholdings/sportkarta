@@ -9,6 +9,7 @@ import { listUpcomingSessions, myUpcomingSessions } from '@/lib/sessions/occurre
 import { buildAlternates } from '@/lib/seo';
 import { Link } from '@/i18n/navigation';
 import type { CanonicalSport } from '@sportkarta/lib/sports';
+import { HeadlineStrip } from '@/components/partners/headline-strip';
 import { SessionsSegments } from '@/components/sessions/sessions-segments';
 import { AppShell } from '@/components/shell/app-shell';
 
@@ -216,6 +217,12 @@ export default async function SessionsIndexPage({
             {t('campaignsCardLink')}
           </Link>
         </section>
+
+        {/* An allowlisted strip surface (MONETISATION M1, extended 2026-12-11);
+          nothing renders while the switch is off or there is no general sponsor. */}
+        <div className="mt-6">
+          <HeadlineStrip />
+        </div>
       </main>
     </AppShell>
   );

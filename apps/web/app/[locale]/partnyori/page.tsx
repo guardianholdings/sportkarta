@@ -4,8 +4,15 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { AppShell } from '@/components/shell/app-shell';
 import { organisation } from '@/lib/organisation';
-import { partnerText, publicPartners, type PartnerRow, type PartnerTier } from '@/lib/partners';
+import {
+  partnerText,
+  publicPartners,
+  sponsorSince,
+  type PartnerRow,
+  type PartnerTier,
+} from '@/lib/partners';
 import { buildAlternates } from '@/lib/seo';
+import { cn } from '@/lib/utils';
 import { Link } from '@/i18n/navigation';
 
 /**
@@ -37,22 +44,42 @@ export async function generateMetadata({ params }: { params: PageParams }): Prom
   };
 }
 
-function PartnerCard({ partner, locale }: { partner: PartnerRow; locale: string }) {
+function PartnerCard({
+  partner,
+  locale,
+  large = false,
+  mark,
+}: {
+  partner: PartnerRow;
+  locale: string;
+  /** The general sponsor's card: a wide logo tile and a larger name. */
+  large?: boolean;
+  /** "Sponsor since 2027", for the two sponsor tiers. */
+  mark: string | null;
+}) {
   const name = partnerText(partner.nameBg, partner.nameEn, locale) ?? partner.nameBg;
   const blurb = partnerText(partner.blurbBg, partner.blurbEn, locale);
   const body = (
-    <div className="flex items-start gap-4">
+    <div
+      className={cn(
+        'flex gap-4',
+        large ? 'flex-col sm:flex-row sm:items-center sm:gap-6' : 'items-start',
+      )}
+    >
       {partner.logoPath ? (
         /* eslint-disable-next-line @next/next/no-img-element -- row-decides
-           route on our own origin; a fixed 64px logo gains nothing from next/image */
+           route on our own origin; a fixed-size logo gains nothing from next/image */
         <img
           src={`/api/partners/logo/${String(partner.id)}`}
           // Decorative: the name is the card's own text, right beside it, and
           // alt={name} announced it twice (S-19).
           alt=""
-          width={64}
-          height={64}
-          className="size-16 shrink-0 rounded-md border border-line bg-surface object-contain p-1"
+          width={large ? 192 : 64}
+          height={large ? 96 : 64}
+          className={cn(
+            'shrink-0 rounded-md border border-line bg-surface object-contain',
+            large ? 'h-24 w-48 p-3' : 'size-16 p-1',
+          )}
         />
       ) : (
         <div
@@ -63,7 +90,8 @@ function PartnerCard({ partner, locale }: { partner: PartnerRow; locale: string 
         </div>
       )}
       <div className="min-w-0 space-y-1">
-        <p className="text-body font-semibold text-ink">{name}</p>
+        <p className={cn('font-semibold text-ink', large ? 'text-h4' : 'text-body')}>{name}</p>
+        {mark && <p className="text-caption font-medium text-text-muted">{mark}</p>}
         {blurb && <p className="text-body-sm text-ink-soft">{blurb}</p>}
       </div>
     </div>
@@ -122,15 +150,28 @@ export default async function PartnersPage({ params }: { params: PageParams }) {
           return (
             <section key={tier} aria-labelledby={`tier-${tier}`} className="space-y-3">
               <div className="space-y-1">
+                {/* The two sponsor tiers are named in the singular for one row
+                    («Генерален спонсор») and the plural for several. */}
                 <h2 id={`tier-${tier}`} className="text-h4 font-bold text-ink">
-                  {t(`tierTitle_${tier}`)}
+                  {t(`tierTitle_${tier}`, { count: rows.length })}
                 </h2>
-                <p className="text-body-sm text-text-muted">{t(`tierIntro_${tier}`)}</p>
+                <p className="text-body-sm text-text-muted">
+                  {t(`tierIntro_${tier}`, { count: rows.length })}
+                </p>
               </div>
               <div className={tier === 'headline' ? 'grid gap-4' : 'grid gap-4 sm:grid-cols-2'}>
-                {rows.map((p) => (
-                  <PartnerCard key={p.id} partner={p} locale={locale} />
-                ))}
+                {rows.map((p) => {
+                  const since = sponsorSince(p);
+                  return (
+                    <PartnerCard
+                      key={p.id}
+                      partner={p}
+                      locale={locale}
+                      large={tier === 'headline'}
+                      mark={since && t(since.founding ? 'founding' : 'since', { year: since.year })}
+                    />
+                  );
+                })}
               </div>
             </section>
           );

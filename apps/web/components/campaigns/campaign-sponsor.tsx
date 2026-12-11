@@ -43,7 +43,9 @@ export async function CampaignSponsor({ partnerId }: { partnerId: number | null 
           alt=""
           width={32}
           height={32}
-          className="size-8 shrink-0 object-contain"
+          // A fixed height and the logo's own proportions: in a 32px square a
+          // wide wordmark was eleven pixels tall.
+          className="h-8 w-auto max-w-24 shrink-0 object-contain"
         />
       )}
       <span className="font-semibold text-ink">{name}</span>

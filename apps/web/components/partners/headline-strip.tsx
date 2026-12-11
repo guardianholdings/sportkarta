@@ -1,7 +1,7 @@
 import { getDb } from '@sportkarta/db';
 import { getLocale, getTranslations } from 'next-intl/server';
 
-import { headlinePartners, partnerText } from '@/lib/partners';
+import { headlinePartners, partnerText, sponsorSurfacesEnabled } from '@/lib/partners';
 
 /**
  * The "с подкрепата на" headline-partner strip (docs/MONETISATION.md M1,
@@ -18,8 +18,12 @@ import { headlinePartners, partnerText } from '@/lib/partners';
  *    request time, so flipping it is a compose change and not a rebuild.
  * 2. A SURFACE ALLOWLIST, ENFORCED BY IMPORT SITES. This component is not
  *    mounted in a layout and must never be: a strip in the shell is a
- *    site-wide strip by another name. It is placed by hand on the two surfaces
- *    the plan allows — the `/kampanii` index and the `/igrishta/[city]` pages.
+ *    site-wide strip by another name. It is placed by hand on the four surfaces
+ *    the plan allows — the `/kampanii` index, the `/igrishta/[city]` pages and,
+ *    since the operator's decision of 2026-12-11, `/igri` and
+ *    `/sedmitsata/[city]`. The front page names the general sponsor through its
+ *    own section (general-sponsors.tsx), behind the same switch.
+ *    tests/sponsor-surfaces.test.ts holds the list.
  *    Permanently excluded, and each for its own reason: passport pages (a
  *    corporate logo on a page about one named member), `/obshtina`
  *    accountability pages (a sponsor logo under the metrics that hold mayors
@@ -34,7 +38,7 @@ import { headlinePartners, partnerText } from '@/lib/partners';
  * `/igrishta` SEO pages this strip sits on.
  */
 export async function HeadlineStrip() {
-  if (process.env.PARTNER_STRIP_ENABLED !== 'true') return null;
+  if (!sponsorSurfacesEnabled()) return null;
 
   const partners = (await headlinePartners(getDb())).filter((p) => p.logoPath !== null);
   if (partners.length === 0) return null;
@@ -58,7 +62,9 @@ export async function HeadlineStrip() {
             alt={name}
             width={40}
             height={40}
-            className="size-10 shrink-0 object-contain"
+            // A fixed height and the logo's own proportions: the strip shows no
+            // name, and in a 40px square a wide wordmark could not be read.
+            className="h-10 w-auto max-w-32 shrink-0 object-contain"
           />
         );
         return partner.url ? (

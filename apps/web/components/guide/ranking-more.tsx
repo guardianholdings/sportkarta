@@ -1,6 +1,7 @@
 import { Activity, ArrowRight, Crown, Flag, MapPinned } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 
+import { CampaignSponsor } from '@/components/campaigns/campaign-sponsor';
 import { buttonVariants } from '@/components/ui/button';
 import { Link } from '@/i18n/navigation';
 import { localizedText } from '@/lib/campaigns';
@@ -103,6 +104,12 @@ export async function RankingMore({
               </span>
               <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-accent-active" />
             </Link>
+          )}
+          {/* Outside the link above: the sponsor line carries a link of its own. */}
+          {campaign && campaign.partnerId !== null && (
+            <div className="mt-3">
+              <CampaignSponsor partnerId={campaign.partnerId} />
+            </div>
           )}
           <Link
             href="/kampanii"
