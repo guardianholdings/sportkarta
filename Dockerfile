@@ -13,6 +13,9 @@ COPY apps/worker/package.json apps/worker/
 COPY db/package.json db/
 COPY lib/package.json lib/
 COPY scripts/import-osm/package.json scripts/import-osm/
+# pnpm applies patchedDependencies (pnpm-workspace.yaml) during install and
+# refuses to install without the patch files.
+COPY patches patches/
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS build

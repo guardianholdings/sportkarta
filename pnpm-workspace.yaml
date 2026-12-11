@@ -18,3 +18,19 @@ overrides:
   # better-auth's optional peer `vitest` puts it in the production audit, and
   # the worker image copies the whole build stage. Drop this with vitest 4.
   'tinypool@<2.1.2': ^2.1.2
+# Patches. Each says why; drop one once the dependency ships the fix itself.
+patchedDependencies:
+  # The App Router runs on the React that Next vendors, not on our react-dom.
+  # Every Next 15.5.x (15.5.29 included) vendors 19.2.0-canary-0bdb9206-20250818,
+  # whose pingSuspendedRoot drops a wake-up that arrives in the render phase
+  # while a transition is waiting: a streamed chunk of a server action's answer
+  # that landed a moment earlier resolves inside React's own `.then()`, nothing
+  # else is left to wake the update, and the form's button stays on «Изчакайте…»
+  # for good (14 of 30 e2e runs of one profile save, 2026-12-11). React fixed it
+  # in facebook/react#36134 (2026-03, in 19.3: the render-phase branch remembers
+  # the ping); the patch applies exactly that line to each react-dom build Next
+  # ships. The key is the 15.5 line, not one version, so a 15.5.x security
+  # backport takes the patch with it instead of failing the install;
+  # apps/web/tests/next-vendored-react.test.ts fails if the fix is ever missing.
+  # Next 16 vendors a fixed React: drop the patch with that upgrade.
+  next@~15.5.28: patches/next@15.5.patch
