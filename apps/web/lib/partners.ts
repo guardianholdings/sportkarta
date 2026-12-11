@@ -182,6 +182,21 @@ export const PARTNER_RENDERABLE = sql`
   AND (p.ends_on IS NULL OR p.ends_on >= ${SOFIA_TODAY})
 `;
 
+/**
+ * THE TWO SPONSOR TIERS, written once: «Генерален спонсор» and «Спонсор». They
+ * are who may sponsor a campaign, who has a page of their own, who carries a
+ * «спонсор от» mark and who a sponsor report can be about. A supporter bought a
+ * listing, an institution is never invoiced, an advertiser bought a slot.
+ */
+export const SPONSOR_TIERS = ['headline', 'category'] as const satisfies readonly PartnerTier[];
+
+export function isSponsorTier(tier: PartnerTier): boolean {
+  return (SPONSOR_TIERS as readonly PartnerTier[]).includes(tier);
+}
+
+/** The same pair for a statement: `tier IN ${SPONSOR_TIERS_SQL}`. Constants, not input. */
+const SPONSOR_TIERS_SQL = sql`('headline', 'category')`;
+
 const TIER_RANK = sql`array_position(ARRAY['headline','category','supporter','institutional','advertiser'], tier)`;
 
 /**
@@ -242,7 +257,7 @@ export async function sponsorCandidates(
 ): Promise<{ id: number; nameBg: string; nameEn: string | null }[]> {
   const result = await db.execute(sql`
     SELECT id, name_bg, name_en FROM partners
-     WHERE tier IN ('headline', 'category')
+     WHERE tier IN ${SPONSOR_TIERS_SQL}
      ORDER BY sort_order, name_bg
   `);
   return result.rows.map((row) => ({
@@ -270,6 +285,31 @@ export async function campaignSponsor(
   `);
   const row = result.rows[0];
   return row ? toPartner(row) : null;
+}
+
+/**
+ * The sponsor a PUBLIC page of their own is about (`/partnyori/[slug]`), or null.
+ *
+ * The renderability rule once more, so a hidden or lapsed sponsor's page is a
+ * 404 the moment `/partnyori` stops listing them — a page that outlived the
+ * listing would be the one place a withdrawn sponsor kept standing. And the two
+ * sponsor tiers only: a supporter bought a listing, an institution is never
+ * invoiced, an advertiser bought a slot. None of them was sold a page.
+ *
+ * Not `partnerBySlug` below, which is the ADMIN read: it answers for drafts.
+ */
+export async function publicSponsor(db: SqlRunner, slug: string): Promise<PartnerRow | null> {
+  const result = await db.execute(sql`
+    SELECT ${COLUMNS} FROM partners p
+     WHERE p.slug = ${slug} AND ${PARTNER_RENDERABLE} AND p.tier IN ${SPONSOR_TIERS_SQL}
+  `);
+  const row = result.rows[0];
+  return row ? toPartner(row) : null;
+}
+
+/** Whether a listed partner has a public page of their own. */
+export function hasSponsorPage(partner: Pick<PartnerRow, 'tier'>): boolean {
+  return isSponsorTier(partner.tier);
 }
 
 export async function partnerBySlug(db: SqlRunner, slug: string): Promise<PartnerRow | null> {
@@ -326,6 +366,36 @@ export async function setPartnerLogo(
   await db.execute(sql`
     UPDATE partners SET logo_path = ${logoPath}, updated_at = now() WHERE slug = ${slug}
   `);
+}
+
+/**
+ * The operator's switch for sponsor acknowledgments beside our own content: the
+ * general-sponsor section on the front page and the headline strip. One switch
+ * for both, read at request time. Whether a company's logo stands on our pages
+ * is a brand decision, and creating a partner row for `/partnyori` must not
+ * make it by accident (the AUTH_GOOGLE_ENABLED pattern, shipping off).
+ */
+export function sponsorSurfacesEnabled(): boolean {
+  return process.env.PARTNER_STRIP_ENABLED === 'true';
+}
+
+/** A sponsor who signed by the end of this year is a founding sponsor, for good. */
+export const FOUNDING_SPONSOR_LAST_YEAR = 2027;
+
+/**
+ * "Sponsor since 2027", for the two sponsor tiers only: a supporter bought a
+ * listing and an institution is never invoiced, so neither carries the mark.
+ * Derived from `starts_on`, which a renewal leaves alone, so the year a sponsor
+ * first signed survives every renewal without a column of its own.
+ */
+export function sponsorSince(
+  partner: Pick<PartnerRow, 'tier' | 'startsOn'>,
+): { year: number; founding: boolean } | null {
+  if (!isSponsorTier(partner.tier)) return null;
+  if (!partner.startsOn) return null;
+  const year = Number(partner.startsOn.slice(0, 4));
+  if (!Number.isInteger(year)) return null;
+  return { year, founding: year <= FOUNDING_SPONSOR_LAST_YEAR };
 }
 
 /** bg is required, en optional — en readers fall back to Bulgarian. */

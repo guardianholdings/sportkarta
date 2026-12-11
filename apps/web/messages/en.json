@@ -1741,7 +1741,7 @@
     "error_not_found": "Campaign not found.",
     "partnerLabel": "Campaign sponsor",
     "partnerNone": "— no sponsor —",
-    "partnerHint": "Headline and category partners only. A sponsor gets a line with their logo on the public page — it does not affect scoring and they receive no participant list.",
+    "partnerHint": "General sponsors and sponsors only. A sponsor gets a line with their logo on the public page — it does not affect scoring and they receive no participant list.",
     "error_partner_unknown": "Choose a valid sponsor."
   },
   "Accountability": {
@@ -2111,7 +2111,13 @@
     "errorMissingPeriod": "Give a start and an end date.",
     "errorInvalidPeriod": "Check the dates: the format is YYYY-MM-DD and the end date cannot precede the start.",
     "errorPeriodTooLong": "That period is too long — at most {max} days.",
-    "errorInvalidMunicipality": "Unknown municipality."
+    "errorInvalidMunicipality": "Unknown municipality.",
+    "errorInvalidPartner": "Choose a sponsor from the list.",
+    "sponsorTitle": "Sponsor report",
+    "sponsorIntro": "What happened with one sponsor's support in a chosen period: the adopted facilities, the campaigns and the activity around them. The same figures stand on the sponsor's page on the site. The document also has an empty table for visits to the pages that carry the sponsor's name — fill it in from the site's statistics before printing.",
+    "sponsor": "Sponsor",
+    "choosePartner": "Choose a sponsor",
+    "noSponsors": "There is no partner in the “General sponsor” or “Sponsor” tier yet. Add one under Partners."
   },
   "AdminMunicipalImport": {
     "title": "Municipal registries — import",
@@ -3325,10 +3331,10 @@
     "title": "Partners & sponsors",
     "intro": "POPS is a non-profit project. The map, the games and the sports passport stay free for everyone — thanks to the organisations listed here. We publish every partnership and exactly how we partner.",
     "empty": "We will introduce our first partners here soon. Want to be one of them? Write to us — the way is below.",
-    "tierTitle_headline": "Headline partners",
-    "tierIntro_headline": "Long-term partners who support the whole platform and its mission.",
-    "tierTitle_category": "Partners",
-    "tierIntro_category": "Supporting a specific part of our work — a campaign, an area, an initiative.",
+    "tierTitle_headline": "{count, plural, one {General sponsor} other {General sponsors}}",
+    "tierIntro_headline": "{count, plural, one {Supports the whole platform and its mission.} other {They support the whole platform and its mission.}}",
+    "tierTitle_category": "{count, plural, one {Sponsor} other {Sponsors}}",
+    "tierIntro_category": "{count, plural, one {Supports a specific part of our work — a campaign, an area, an initiative.} other {They support a specific part of our work — a campaign, an area, an initiative.}}",
     "tierTitle_supporter": "Supporters",
     "tierIntro_supporter": "Organisations supporting us financially or in kind.",
     "tierTitle_institutional": "Institutional partners",
@@ -3337,6 +3343,40 @@
     "becomeBody": "We look for partners who believe in free outdoor sport — from adopting a specific facility to backing a national campaign. Sponsorships come with clear, public deliverables. Corporate donations qualify for tax relief only if the recipient is registered for public benefit — see the “Support us” page.",
     "disclosure": "For transparency: every current partner and sponsor of the project is listed here. Sponsorship never influences the data, the leaderboards or moderation.",
     "stripLabel": "supported by",
+    "homeTitle": "{count, plural, one {General sponsor} other {General sponsors}}",
+    "homeLead": "{count, plural, one {The map, the games and the sports passport are free for everyone. Our general sponsor helps keep it that way.} other {The map, the games and the sports passport are free for everyone. Our general sponsors help keep it that way.}}",
+    "homeAll": "All partners and sponsors",
+    "since": "Sponsor since {year}",
+    "founding": "Founding sponsor, since {year}",
+    "sponsorPage": {
+      "metaTitle": "{name} — {role} of POPS",
+      "metaDescription": "What {name} supports at POPS and what has happened with that support — in numbers computed from the platform's own data.",
+      "back": "← All partners and sponsors",
+      "role_headline": "General sponsor",
+      "role_category": "Sponsor",
+      "visit": "Visit {name}",
+      "figuresTitle": "The support in numbers",
+      "figuresNote": "The numbers cover {date} to today and are computed straight from the platform's data. Counts of people below five are not shown.",
+      "figuresNoteOpen": "The numbers run to today and are computed straight from the platform's data. Counts of people below five are not shown.",
+      "underFive": "under 5",
+      "figure": {
+        "adopted_facilities": "Facilities adopted so far",
+        "adopted_verified": "Of them, checked on site",
+        "adopted_condition_reports": "Condition reports about them",
+        "adopted_sessions_held": "Games at these facilities",
+        "adopted_attendance_qr": "Attendances confirmed by QR code",
+        "campaigns_sponsored": "Campaigns supported"
+      },
+      "campaignsTitle": "Campaigns",
+      "campaignPoints": "{count, plural, one {# point} other {# points}}",
+      "campaignParticipants": "{count, plural, one {# participant} other {# participants}}",
+      "campaignFewParticipants": "under 5 participants",
+      "adoptedTitle": "Adopted right now",
+      "adoptedLead": "An adoption runs for a set term and is marked on each facility's own page.",
+      "adoptedMore": "and {count} more",
+      "wholePlatform": "Supports the platform as a whole — the map, the games and the sports passport, which stay free for everyone.",
+      "disclosure": "Every current partner and sponsor is listed on the Partners page. Sponsorship never influences the data, the leaderboards or moderation."
+    },
     "contactFallback": "Ways to reach us are on the <contact>Contact</contact> page."
   },
   "Podkrepi": {
@@ -3380,8 +3420,8 @@
     "colTier": "Tier",
     "colWindow": "Window",
     "colVisible": "Visibility",
-    "tier_headline": "Headline partner",
-    "tier_category": "Partner",
+    "tier_headline": "General sponsor",
+    "tier_category": "Sponsor",
     "tier_supporter": "Supporter",
     "tier_institutional": "Institutional",
     "expiresSoon": "expires soon",
@@ -3477,6 +3517,7 @@
   "Og": {
     "wordmark": "POPS",
     "attribution": "© OpenStreetMap · Protomaps",
+    "supportedBy": "Supported by {name}",
     "facility": {
       "unnamed": "Sports facility"
     },

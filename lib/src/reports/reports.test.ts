@@ -4,6 +4,7 @@ import { GRANT_REPORT } from './grant.js';
 import { dayRangePeriod, previousQuarter, quarterOf, quarterPeriod } from './period.js';
 import { QUARTERLY_REPORT } from './quarterly.js';
 import { QUARTERLY_REPORT as QUARTERLY_AGAIN } from './quarterly.js';
+import { SPONSOR_REPORT, SPONSOR_TIER_LABEL_BG } from './sponsor.js';
 import {
   isSuppressed,
   renderReportCsv,
@@ -30,7 +31,7 @@ import {
  * db/src/reports/reconcile.test.ts, because only a database can make it.
  */
 
-const DEFINITIONS: ReportDefinition[] = [GRANT_REPORT, QUARTERLY_REPORT];
+const DEFINITIONS: ReportDefinition[] = [GRANT_REPORT, QUARTERLY_REPORT, SPONSOR_REPORT];
 
 const METRIC_CASES = DEFINITIONS.flatMap((definition) =>
   allMetrics(definition).map(({ metric }) => ({
@@ -126,6 +127,46 @@ describe('every figure is traceable and safe', () => {
       for (const name of placeholdersIn(metric.sql)) {
         expect(ALLOWED_PLACEHOLDERS as readonly string[]).toContain(name);
       }
+    }
+  });
+});
+
+describe('the sponsor report is about one sponsor, and is read by a company', () => {
+  it('scopes every figure by the sponsor and by the period', () => {
+    // A figure without `:partner` would hand one company the whole platform's
+    // number under its own name.
+    const metrics = allMetrics(SPONSOR_REPORT);
+    expect(metrics.length).toBeGreaterThan(3);
+    for (const { metric } of metrics) {
+      expect(placeholdersIn(metric.sql), metric.id).toEqual(
+        expect.arrayContaining(['partner', 'from', 'to']),
+      );
+    }
+  });
+
+  it('keeps `:partner` out of the other reports', () => {
+    for (const definition of [GRANT_REPORT, QUARTERLY_REPORT]) {
+      for (const { metric } of allMetrics(definition)) {
+        expect(placeholdersIn(metric.sql), `${definition.id}.${metric.id}`).not.toContain(
+          'partner',
+        );
+      }
+    }
+  });
+
+  it('withholds a count of people below the floor, as the public quarterly does', () => {
+    expect(SPONSOR_REPORT.suppressSmallCounts).toBe(true);
+    const people = allMetrics(SPONSOR_REPORT).find(({ metric }) => metric.personDerived)?.metric;
+    if (!people) throw new Error('fixture: the sponsor report has no person-derived metric');
+    expect(isSuppressed(SPONSOR_REPORT, people, MIN_DISCLOSED - 1)).toBe(true);
+    expect(isSuppressed(SPONSOR_REPORT, people, MIN_DISCLOSED)).toBe(false);
+    expect(isSuppressed(SPONSOR_REPORT, people, 0)).toBe(false);
+  });
+
+  it('counts adopted facilities the public map shows, and only those', () => {
+    for (const { metric } of allMetrics(SPONSOR_REPORT)) {
+      if (!metric.id.startsWith('adopted_')) continue;
+      expect(metric.sql, metric.id).toContain("f.status <> 'gone'");
     }
   });
 });
@@ -311,6 +352,10 @@ describe('rendering', () => {
       tables: [],
     });
     expect(html).not.toContain('<script');
+    // And it says so to whatever opens it: nothing but its own inline CSS.
+    expect(html).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
+    );
     expect(html).not.toMatch(/src\s*=\s*["']https?:/i);
     expect(html).not.toMatch(/<link[^>]+stylesheet/i);
     expect(html).toContain('@page');
@@ -381,5 +426,170 @@ describe('rendering', () => {
     expect(renderReportHtml(QUARTERLY_AGAIN, { ...data, metrics: [], tables: [] })).toBe(
       renderReportHtml(QUARTERLY_REPORT, { ...data, metrics: [], tables: [] }),
     );
+  });
+});
+
+describe('the sponsor report as a document', () => {
+  const data: ReportData = {
+    scope: {
+      // December 2026 in Sofia (EET, +2).
+      from: '2026-11-30T22:00:00.000Z',
+      to: '2026-12-31T22:00:00.000Z',
+      municipalityNameBg: null,
+      generatedAt: '2027-01-05T08:00:00.000Z',
+      partner: {
+        slug: 'acme',
+        nameBg: 'Акме <ООД>',
+        tierBg: SPONSOR_TIER_LABEL_BG.headline,
+        startsOn: '2026-12-01',
+        endsOn: '2027-12-31',
+      },
+    },
+    metrics: allMetrics(SPONSOR_REPORT).map(({ metric }) => ({
+      metricId: metric.id,
+      value: metric.id === 'adopted_attendance_qr' ? 3 : 12,
+    })),
+    tables: [
+      {
+        tableId: 'adoption_list',
+        rows: [
+          {
+            facility: 'Игрище „Изток“',
+            quarter: 'Изток',
+            municipality: 'Столична',
+            starts_on: '01.12.2026',
+            ends_on: '31.12.2027',
+          },
+        ],
+      },
+    ],
+  };
+
+  it('names the sponsor, the package and the term in place of a territory', () => {
+    const html = renderReportHtml(SPONSOR_REPORT, data);
+    expect(html).toContain('<strong>Спонсор:</strong> Акме &lt;ООД&gt; (Генерален спонсор)');
+    expect(html).toContain('<strong>Срок на спонсорството:</strong> 01.12.2026 – 31.12.2027');
+    expect(html).toContain('01.12.2026 – 31.12.2026 (включително)');
+    expect(html).not.toContain('Национален обхват');
+  });
+
+  it('prints an open-ended sponsorship as one, not as a missing date', () => {
+    const open = { ...data.scope.partner, startsOn: '2026-12-01', endsOn: null };
+    const html = renderReportHtml(SPONSOR_REPORT, {
+      ...data,
+      scope: {
+        ...data.scope,
+        partner: { ...open, slug: 'acme', nameBg: 'Акме', tierBg: 'Спонсор' },
+      },
+    });
+    expect(html).toContain('<strong>Срок на спонсорството:</strong> от 01.12.2026');
+  });
+
+  it('withholds a small count of people, in its own row', () => {
+    // «под 5» also stands in the preamble and the suppression note, so the
+    // assertion is on the figure's own cell: 3 must not be printed there.
+    const qr = allMetrics(SPONSOR_REPORT).find(
+      ({ metric }) => metric.id === 'adopted_attendance_qr',
+    );
+    if (!qr) throw new Error('unreachable');
+    const row = (html: string): string =>
+      html.split('\n').find((line) => line.includes(`<td>${qr.metric.labelBg}</td>`)) ?? '';
+    expect(row(renderReportHtml(SPONSOR_REPORT, data))).toContain(
+      `<tr><td>${qr.metric.labelBg}</td><td class="value">под 5</td></tr>`,
+    );
+    // At the floor the number is printed.
+    const atFloor = {
+      ...data,
+      metrics: data.metrics.map((metric) =>
+        metric.metricId === qr.metric.id ? { ...metric, value: MIN_DISCLOSED } : metric,
+      ),
+    };
+    expect(row(renderReportHtml(SPONSOR_REPORT, atFloor))).toContain(
+      `<td class="value">${String(MIN_DISCLOSED)}</td>`,
+    );
+  });
+
+  it('prints the rows of its tables, escaped, and says so when one is empty', () => {
+    const html = renderReportHtml(SPONSOR_REPORT, data);
+    expect(html).toContain('Игрище „Изток“');
+    // A table with no rows says so rather than vanishing.
+    expect(html).toContain('Няма данни за периода');
+
+    // A facility's name is typed by members: it reaches this document as text.
+    const hostile = renderReportHtml(SPONSOR_REPORT, {
+      ...data,
+      tables: [
+        {
+          tableId: 'adoption_list',
+          rows: [
+            {
+              facility: '<img src=x onerror=alert(1)>',
+              quarter: '"><script>alert(2)</script>',
+              municipality: null,
+              starts_on: '01.12.2026',
+              ends_on: '31.12.2027',
+            },
+          ],
+        },
+      ],
+    });
+    expect(hostile).not.toContain('<img');
+    expect(hostile).not.toContain('<script');
+    expect(hostile).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('leaves the page totals for the operator, and says what they are not', () => {
+    const html = renderReportHtml(SPONSOR_REPORT, data);
+    const manual = SPONSOR_REPORT.manualTables ?? [];
+    expect(manual).toHaveLength(1);
+    const [table] = manual;
+    if (!table) throw new Error('unreachable');
+    expect(html).toContain(table.titleBg);
+    for (const row of table.rowsBg) expect(html, row).toContain(row);
+    // One empty cell per value column and row — the document never invents a
+    // visit count, and nothing on the platform could supply one.
+    // Plain text only: a pasted cell cannot bring another page's markup along.
+    const blanks = html.match(/<td class="fill" contenteditable="plaintext-only"><\/td>/g) ?? [];
+    expect(blanks).toHaveLength(table.rowsBg.length * (table.columnsBg.length - 1));
+    expect(html).not.toContain('contenteditable="true"');
+    expect(table.noteBg).toContain('не показвания или кликвания върху логото');
+    // Only where and when the name stood — and never the sponsor's own page,
+    // whose visits are clicks on the sponsor's card in all but name.
+    expect(table.noteBg).toContain('само за дните от периода');
+    expect(table.rowsBg.join(' ')).not.toContain('Страницата на спонсора');
+    // Still a document, not an app: fillable by an attribute, with no script.
+    expect(html).not.toContain('<script');
+    // The other reports carry no such table.
+    expect(GRANT_REPORT.manualTables).toBeUndefined();
+    expect(QUARTERLY_REPORT.manualTables).toBeUndefined();
+  });
+
+  it('explains only the parameters its queries use', () => {
+    const sponsor = renderReportHtml(SPONSOR_REPORT, data);
+    expect(sponsor).toContain('<code>:partner</code>');
+    expect(sponsor).not.toContain('<code>:municipality</code>');
+    const grant = renderReportHtml(GRANT_REPORT, {
+      ...data,
+      scope: { ...data.scope, partner: null },
+      tables: [],
+    });
+    expect(grant).toContain('<code>:municipality</code>');
+    expect(grant).not.toContain('<code>:partner</code>');
+  });
+
+  it('names the file and the CSV scope after the sponsor', () => {
+    expect(reportFilename(SPONSOR_REPORT, data.scope)).toBe(
+      'otchet-sponsor-acme-2026-12-01_2026-12-31',
+    );
+    expect(renderReportCsv(SPONSOR_REPORT, data)).toContain('Спонсор Акме <ООД>');
+  });
+
+  it('scopes its tables by the sponsor and the period, like its figures', () => {
+    const tables = allTables(SPONSOR_REPORT);
+    expect(tables.map(({ table }) => table.id)).toEqual(['adoption_list', 'campaign_list']);
+    for (const { table } of tables) {
+      expect(placeholdersIn(table.sql).sort(), table.id).toEqual(['from', 'partner', 'to']);
+      expect(table.personDerived, table.id).toBe(false);
+    }
   });
 });

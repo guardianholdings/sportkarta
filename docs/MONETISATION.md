@@ -183,6 +183,12 @@ headline+category structure and corporate-grant sizes):
 | Поддръжник (supporter)                             | €500–1,500/yr or in-kind | Name listing on `/partnyori`                                                                                     |
 | Институционален партньор                           | non-commercial           | Municipalities, ММС, federations — listed separately, never invoiced                                             |
 
+**Names on the site (operator decision 2026-12-11):** the `headline` tier is
+«Генерален спонсор» and the `category` tier is «Спонсор»; the tier keys and the
+CHECK did not change. A sponsor whose `starts_on` falls in 2027 or earlier is
+marked «Спонсор-основател» on `/partnyori`, derived from the date
+(`sponsorSince` in `apps/web/lib/partners.ts`).
+
 Pitch targets from the market research: Decathlon (runs an open partnership
 programme, mission-aligned), Lidl/Kaufland CSR, banks (DSK, Postbank),
 telecoms (Vivacom — also its Регионален грант, A1), insurers (facility
@@ -465,12 +471,50 @@ only seed routes get the full landing-surface checks, and `/podkrepi` gets
 nothing at all if its footer link is skipped.
 
 **Optional in M1** (operator decision, §7): a "с подкрепата на" strip
-showing headline-tier logos — on an **allowlist of surfaces only** (home
-`/kampanii`, `/igrishta` city pages), never site-wide. Explicitly excluded:
+showing headline-tier logos — on an **allowlist of surfaces only** (the
+`/kampanii` index and the `/igrishta` city pages), never site-wide.
+**Extended 2026-12-11 (operator decision):** the front page names the general
+sponsor in a section of its own directly below the hero
+(`components/partners/general-sponsors.tsx`; one row above the principles on a
+signed-in member's page, which has no hero), and the strip also stands on
+`/igri` and `/sedmitsata/[city]`. Both sit behind the same
+`PARTNER_STRIP_ENABLED` switch and render nothing without a visible
+headline-tier sponsor. `apps/web/tests/sponsor-surfaces.test.ts` holds the
+list: adding a surface means editing that test and this paragraph. Explicitly
+excluded:
 passport pages (a corporate logo on a page about a possibly-minor member),
 `/obshtina` accountability pages (a sponsor logo under the metrics that
 hold mayors accountable is untenable),
 `/danni`, and the map page (which composes its own shell and stays clean).
+
+**A sponsor's own page (2026-12-11, sponsor packages step 2):**
+`/partnyori/[slug]` exists for the `headline` and `category` tiers only, and
+only while the row is renderable (`publicSponsor` in `apps/web/lib/partners.ts`
+embeds `PARTNER_RENDERABLE`), so it disappears with the listing. It shows what
+the support is attached to — campaigns, adopted facilities — and figures from
+the `SPONSOR_REPORT` catalogue (`lib/src/reports/sponsor.ts`): activity at what
+the sponsor supports, never an audience. There is still no impression or click
+counter; a count of people below 5 is withheld; an adoption is credited only
+for the days it was in force; and a facility is «проверено на място» only for
+a contribution made within 250 m of it, never for a desk edit. It is the page
+a sponsor links to from their own site, and the same figures feed the printed
+sponsor report. It is not in the sitemap: it is found through `/partnyori` and
+the front page, and disappears with them.
+
+**The sponsor report (2026-12-11, step 3)** is the renewal deliverable of
+§Ongoing: `/admin/otcheti` → «Отчет за спонсор», a sponsor and a period. Same
+catalogue as the page, plus the adoptions and campaigns of the period, the
+method section, and one table left EMPTY for whole-page visit totals from the
+site's own statistics. That table is the only audience figure a sponsor is
+given, and its note says it counts pages opened, never a logo seen or clicked.
+
+**Share images (2026-12-11, step 4).** A campaign's link preview and story
+image, and an adopted facility's link preview, carry «С подкрепата на X» — the
+name, no logo. A member's own images (`app/og/lichen/`) never do. An image
+of a campaign or a facility may be kept by a browser or a scraper for an
+hour, not a year (no CDN edge stores them, and the origin redraws on the next
+request after a sponsor is hidden). The site-wide preview card stays
+brand-only until the operator decides otherwise.
 
 **Tests**: i18n parity picks the new namespaces up automatically; e2e crawl
 covers the new footer-linked pages automatically; add a unit test on the
@@ -737,16 +781,16 @@ dictates.
 
 ## 7 — status (2026-07-25, after the build)
 
-| #   | Decision                                     | Status                                                                                                                                                                                                                                                                       |
-| --- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Tier names / price anchors                   | **OPEN — sales, no code.** The four tiers plus `advertiser` exist as data; renaming a tier is two i18n keys, repricing is a rate-card document.                                                                                                                              |
-| 2   | Headline strip yes/no                        | **BUILT, SHIPPED OFF.** `PARTNER_STRIP_ENABLED=false` by default (documented in `.env.example`). Surfaces are allowlisted by import site: `/kampanii` index and `/igrishta/[city]` only. Turning it on is one env var; it is still your decision.                            |
-| 3   | `/podkrepi` bank-only vs hosted payment link | **BUILT BOTH WAYS, defaulting to the recommendation.** Bank transfer only unless `DONATION_PAYMENT_URL` is set, which renders a link OUT to a processor-hosted page. No on-site payment code exists.                                                                         |
-| 4   | "adopted by" as a declared open-data field   | **DECIDED NO** (the plan's own default). `facility_sponsorships` is off `ALLOWED_RELATIONS` and a live-DB test asserts the facility export is byte-identical with and without an adoption. Reversing this would be a deliberate catalogue entry.                             |
-| 5   | Which streams to sell first                  | **OPEN — sales.** All of S1/S2/S3/S5 are now buildable-to-sellable; the recommendation (S1 + M4 slots together, S3 as the flagship pitch) is unchanged.                                                                                                                      |
-| 6   | Sponsor exclusion list                       | **OPEN — board.** No code depends on it; it is a policy document plus operator judgement at the point of creating a partner row.                                                                                                                                             |
-| 7   | Confirm the four ad slots                    | **BUILT AS SPECIFIED.** `facility_page`, `city_page`, `weekly_page`, `map_panel`. The list is closed in three agreeing places (the `AD_SLOTS` constant, the `ad_placements_slot_known` CHECK, and §S5's table), so adding or removing one is a deliberate edit in all three. |
-| 8   | AD-2 network fill                            | **OFF, and nothing was built toward it.** The `AdSlot` component's own header states that making it fetch, measure or personalise is buying the consent banner and the privacy-page rewrite.                                                                                 |
+| #   | Decision                                     | Status                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Tier names / price anchors                   | **NAMES DECIDED 2026-12-11** («Генерален спонсор», «Спонсор»); prices **OPEN — sales, no code.** The four tiers plus `advertiser` exist as data; renaming a tier is two i18n keys, repricing is a rate-card document.                                                                                                                                                                                                                            |
+| 2   | Headline strip yes/no                        | **BUILT, SHIPPED OFF.** `PARTNER_STRIP_ENABLED=false` by default (documented in `.env.example`). Surfaces are allowlisted by import site: `/kampanii` index and `/igrishta/[city]` only. Turning it on is one env var; it is still your decision. **Extended 2026-12-11 by operator decision:** the same switch now also governs the general-sponsor section below the hero on the front page and the strip on `/igri` and `/sedmitsata/[city]`. |
+| 3   | `/podkrepi` bank-only vs hosted payment link | **BUILT BOTH WAYS, defaulting to the recommendation.** Bank transfer only unless `DONATION_PAYMENT_URL` is set, which renders a link OUT to a processor-hosted page. No on-site payment code exists.                                                                                                                                                                                                                                             |
+| 4   | "adopted by" as a declared open-data field   | **DECIDED NO** (the plan's own default). `facility_sponsorships` is off `ALLOWED_RELATIONS` and a live-DB test asserts the facility export is byte-identical with and without an adoption. Reversing this would be a deliberate catalogue entry.                                                                                                                                                                                                 |
+| 5   | Which streams to sell first                  | **OPEN — sales.** All of S1/S2/S3/S5 are now buildable-to-sellable; the recommendation (S1 + M4 slots together, S3 as the flagship pitch) is unchanged.                                                                                                                                                                                                                                                                                          |
+| 6   | Sponsor exclusion list                       | **OPEN — board.** No code depends on it; it is a policy document plus operator judgement at the point of creating a partner row.                                                                                                                                                                                                                                                                                                                 |
+| 7   | Confirm the four ad slots                    | **BUILT AS SPECIFIED.** `facility_page`, `city_page`, `weekly_page`, `map_panel`. The list is closed in three agreeing places (the `AD_SLOTS` constant, the `ad_placements_slot_known` CHECK, and §S5's table), so adding or removing one is a deliberate edit in all three.                                                                                                                                                                     |
+| 8   | AD-2 network fill                            | **OFF, and nothing was built toward it.** The `AdSlot` component's own header states that making it fetch, measure or personalise is buying the consent banner and the privacy-page rewrite.                                                                                                                                                                                                                                                     |
 
 ## 7. Decisions needed from the operator before M1
 

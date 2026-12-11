@@ -74,6 +74,11 @@ export interface RunScope {
   to: Date;
   /** Municipality id, or null for the national scope. */
   municipalityId: number | null;
+  /**
+   * The sponsor a `:partner` figure is about. Only the sponsor report binds it;
+   * left out, it binds NULL, which matches no partner rather than every one.
+   */
+  partnerId?: number | null;
 }
 
 interface Queryable {
@@ -84,6 +89,7 @@ function valuesFor(order: string[], scope: RunScope): unknown[] {
   return order.map((name) => {
     if (name === 'from') return scope.from;
     if (name === 'to') return scope.to;
+    if (name === 'partner') return scope.partnerId ?? null;
     return scope.municipalityId;
   });
 }
@@ -108,6 +114,9 @@ export async function runReport(
   scope: RunScope,
   municipalityNameBg: string | null,
   now: Date = new Date(),
+  // A reader that prints figures only (the sponsor's public page) leaves the
+  // table blocks out, rather than running their queries to throw the rows away.
+  options: { tables?: boolean } = {},
 ): Promise<ReportData> {
   const metrics = [];
   for (const { metric } of allMetrics(definition)) {
@@ -125,7 +134,7 @@ export async function runReport(
   }
 
   const tables = [];
-  for (const { table } of allTables(definition)) {
+  for (const { table } of options.tables === false ? [] : allTables(definition)) {
     const { text, order } = compile(table.sql, `${definition.id}.${table.id}`);
     const result = await client.query({ text, values: valuesFor(order, scope) });
     tables.push({ tableId: table.id, rows: result.rows });

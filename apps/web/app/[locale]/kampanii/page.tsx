@@ -7,6 +7,7 @@ import { Link } from '@/i18n/navigation';
 import { localizedText } from '@/lib/campaigns';
 import { AppShell } from '@/components/shell/app-shell';
 import { campaignWindowLabel } from '@/lib/campaign-window';
+import { CampaignSponsor } from '@/components/campaigns/campaign-sponsor';
 import { HeadlineStrip } from '@/components/partners/headline-strip';
 
 /**
@@ -78,6 +79,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ loca
                       {localizedText(campaign.blurbBg, campaign.blurbEn, locale)}
                     </p>
                   )}
+                  <CampaignSponsor partnerId={campaign.partnerId} className="mt-3" />
                 </li>
               );
             })}

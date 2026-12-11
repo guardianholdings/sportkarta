@@ -4,6 +4,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { AdSlot } from '@/components/ads/ad-slot';
+import { HeadlineStrip } from '@/components/partners/headline-strip';
 import { Link } from '@/i18n/navigation';
 import { takesVav } from '@/lib/grammar';
 import { getCityBySlug, type City } from '@/lib/places';
@@ -202,6 +203,11 @@ export default async function WeeklyDigestPage({ params }: { params: PageParams 
         {/* MONETISATION §S5 ad surface: local, activity-minded audience. Renders
           nothing when the slot is unsold. */}
         <AdSlot slot="weekly_page" />
+
+        {/* An allowlisted strip surface (MONETISATION M1, extended 2026-12-11).
+          This page is cached for an hour, and is among PARTNER_SURFACES, so a
+          hidden sponsor leaves it at once. */}
+        <HeadlineStrip />
       </main>
     </AppShell>
   );

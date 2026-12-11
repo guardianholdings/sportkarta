@@ -2,6 +2,7 @@ import { getDb, listCampaigns, publicFacilityVisible, sql, type CampaignRow } fr
 import { campaignPhase, daysRemaining } from '@sportkarta/lib/campaigns';
 import { CANONICAL_SPORTS, type CanonicalSport } from '@sportkarta/lib/sports';
 
+import { headlinePartners, sponsorSurfacesEnabled, type PartnerRow } from '@/lib/partners';
 import { listUpcomingSessions, type SessionSummary } from '@/lib/sessions/occurrence';
 import { getNationalStats, type NationalStats } from '@/lib/stats-data';
 
@@ -83,6 +84,17 @@ export async function runningCampaign(): Promise<CampaignRow | null> {
     .filter((campaign) => campaignPhase(campaign.status, campaign.window, now) === 'running')
     .sort((a, b) => daysRemaining(a.window, now) - daysRemaining(b.window, now));
   return running[0] ?? null;
+}
+
+/**
+ * The general sponsors the front page names below the hero — the headline tier,
+ * renderable today, at most three. Empty while the operator's switch is off,
+ * and then nothing is read. Per request, like the campaign: hiding a sponsor
+ * withdraws them from the front page at once.
+ */
+export async function generalSponsors(): Promise<PartnerRow[]> {
+  if (!sponsorSurfacesEnabled()) return [];
+  return headlinePartners(getDb());
 }
 
 /**

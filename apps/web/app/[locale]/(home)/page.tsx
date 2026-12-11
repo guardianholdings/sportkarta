@@ -24,6 +24,7 @@ import { Hero, type HeroDots } from '@/components/home/hero';
 import { PlaceSearch } from '@/components/home/place-search';
 import { PersonalStrip, PersonalStripSkeleton } from '@/components/home/personal-strip';
 import { NumbersBand } from '@/components/marketing/numbers-band';
+import { GeneralSponsors } from '@/components/partners/general-sponsors';
 import { PrinciplesBand } from '@/components/marketing/principles-band';
 import { SiteIdentity } from '@/components/seo/site-identity';
 import { AppShell } from '@/components/shell/app-shell';
@@ -34,6 +35,7 @@ import { orNull } from '@/lib/home/memo';
 import { dotPlaces, topPlaces } from '@/lib/home/places';
 import {
   contributionPulse,
+  generalSponsors,
   heroSports,
   nationalNumbers,
   runningCampaign,
@@ -89,16 +91,18 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
   const user = await orNull('user', getCurrentUser);
   if (user) return <MemberHome user={user} locale={locale} />;
 
-  const [mask, layer, pulses, sports, games, pulse, campaign, numbers] = await Promise.all([
-    orNull('dot mask', dotMask),
-    orNull('dot layer', () => dotLayer(null)),
-    orNull('game pulses', gamePulses),
-    orNull('hero sports', () => heroSports()),
-    orNull('games', upcomingGames),
-    orNull('contributions', contributionPulse),
-    orNull('campaign', runningCampaign),
-    orNull('national numbers', nationalNumbers),
-  ]);
+  const [mask, layer, pulses, sports, games, pulse, campaign, numbers, sponsors] =
+    await Promise.all([
+      orNull('dot mask', dotMask),
+      orNull('dot layer', () => dotLayer(null)),
+      orNull('game pulses', gamePulses),
+      orNull('hero sports', () => heroSports()),
+      orNull('games', upcomingGames),
+      orNull('contributions', contributionPulse),
+      orNull('campaign', runningCampaign),
+      orNull('national numbers', nationalNumbers),
+      orNull('general sponsors', generalSponsors),
+    ]);
   const clubs = clubsEnabled();
   const t = await getTranslations('Home.guide');
   const tProof = await getTranslations('Home.guide.play.proof');
@@ -129,6 +133,9 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       <main>
         <SiteIdentity locale={locale} faq />
         <Hero locale={locale} dots={dots} sports={sports ?? []} numbers={numbers} />
+        {/* The general sponsor, named right under the hero (operator decision
+            2026-12-11). Nothing at all while there is none. */}
+        <GeneralSponsors partners={sponsors} locale={locale} />
         <div id="guide">
           <GuideNav
             label={t('nav.label')}
@@ -219,11 +226,12 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 
 /** The signed-in member's home: their day first, then the week and the map. */
 async function MemberHome({ user, locale }: { user: CurrentUser; locale: string }) {
-  const [t, games, pulse, campaign] = await Promise.all([
+  const [t, games, pulse, campaign, sponsors] = await Promise.all([
     getTranslations('Home'),
     orNull('games', upcomingGames),
     orNull('contributions', contributionPulse),
     orNull('campaign', runningCampaign),
+    orNull('general sponsors', generalSponsors),
   ]);
 
   return (
@@ -244,6 +252,8 @@ async function MemberHome({ user, locale }: { user: CurrentUser; locale: string 
         </section>
         <GamesSection games={games ?? []} locale={locale} />
         <ContributeSection pulse={pulse} campaign={campaign} locale={locale} />
+        {/* A member's page has no hero; the sponsor is named in one row here. */}
+        <GeneralSponsors partners={sponsors} locale={locale} compact />
         <PrinciplesBand signedIn />
       </main>
     </AppShell>
