@@ -468,6 +468,9 @@ describe.skipIf(!hasDb)('campaign scoring (requires running database)', () => {
       await award(MINOR, 1, 'facility_added', '2019-03-02', 'c2');
       const rows = await publicStandings(db as never, campaign);
       expect(rows).toHaveLength(0);
+      // And the campaign's public total is of what the board prints: a total
+      // over everyone would hand a reader the withheld remainder.
+      expect(await campaignTotals(db as never, campaign)).toEqual({ score: 0, participants: 0 });
     });
 
     it('credits a member to where they were most active, not to their busiest day', async () => {
@@ -507,6 +510,7 @@ describe.skipIf(!hasDb)('campaign scoring (requires running database)', () => {
       expect(live.map((r) => [r.municipalityId, r.score, r.memberCount])).toEqual([
         [home.municipality_id, 25, 5],
       ]);
+      expect(await campaignTotals(db as never, campaign)).toEqual({ score: 25, participants: 5 });
 
       // The close-out snapshot reads the same totals, so it attributes the same way.
       await closeCampaign(db as never, campaign);
@@ -514,6 +518,12 @@ describe.skipIf(!hasDb)('campaign scoring (requires running database)', () => {
       expect(frozen.map((r) => [r.municipalityId, r.score, r.memberCount])).toEqual([
         [home.municipality_id, 25, 5],
       ]);
+      // The total a sponsor's page shows does not move on the day of the close.
+      const closed = await campaignBySlug(db as never, SLUG);
+      expect(await campaignTotals(db as never, closed as CampaignRow)).toEqual({
+        score: 25,
+        participants: 5,
+      });
     });
 
     it('names no individual at all, whoever contributed to the row', async () => {
@@ -595,7 +605,6 @@ describe.skipIf(!hasDb)('campaign scoring (requires running database)', () => {
       // Everyone who scored counts, named or not: a total names nobody.
       const live = await campaignTotals(db as never, campaign);
       expect(live.participants).toBe(2);
-      expect(live.events).toBe(2);
       expect(live.score).toBeGreaterThan(0);
 
       await closeCampaign(db as never, campaign);
@@ -604,7 +613,6 @@ describe.skipIf(!hasDb)('campaign scoring (requires running database)', () => {
       const closed = await campaignBySlug(db as never, SLUG);
       expect(await campaignTotals(db as never, closed as CampaignRow)).toEqual({
         score: live.score,
-        events: null,
         participants: 2,
       });
     });

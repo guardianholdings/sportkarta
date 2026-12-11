@@ -82,8 +82,8 @@ export default async function SponsorPage({ params }: { params: PageParams }) {
     getTranslations('Facility'),
     getTranslations('Sport'),
     sponsorReportData(sponsor.id, period),
-    sponsorCampaigns(sponsor.id),
-    adoptedFacilities(sponsor.id, locale),
+    sponsorCampaigns(sponsor),
+    adoptedFacilities(sponsor, locale),
   ]);
 
   const name = partnerText(sponsor.nameBg, sponsor.nameEn, locale) ?? sponsor.nameBg;
@@ -127,11 +127,16 @@ export default async function SponsorPage({ params }: { params: PageParams }) {
             )}
             <div className="min-w-0 space-y-1">
               <h1 className="text-h2 font-extrabold tracking-tight text-ink">{name}</h1>
-              <p className="text-body-sm font-medium text-text-muted">
-                {since
-                  ? t(since.founding ? 'founding' : 'since', { year: since.year })
-                  : t(`sponsorPage.role_${sponsor.tier}`)}
+              {/* The package is always said — it is what the company bought,
+                  and «Спонсор-основател» alone reads the same for both tiers. */}
+              <p className="text-body font-semibold text-ink">
+                {t(`sponsorPage.role_${sponsor.tier}`)}
               </p>
+              {since && (
+                <p className="text-body-sm text-text-muted">
+                  {t(since.founding ? 'founding' : 'since', { year: since.year })}
+                </p>
+              )}
             </div>
           </div>
           {blurb && <p className="text-ink-soft">{blurb}</p>}
@@ -170,10 +175,10 @@ export default async function SponsorPage({ params }: { params: PageParams }) {
                       'order-1 font-mono text-h1 font-bold tabular-nums leading-none text-ink',
                       // Two words in a monospace face: its full-width space
                       // reads as a gap, so the pair is drawn closer.
-                      figure.suppressed && '[word-spacing:-0.3em]',
+                      figure.value === null && '[word-spacing:-0.3em]',
                     )}
                   >
-                    {figure.suppressed
+                    {figure.value === null
                       ? t('sponsorPage.underFive')
                       : formatNumber(figure.value, locale)}
                   </dd>
@@ -181,9 +186,11 @@ export default async function SponsorPage({ params }: { params: PageParams }) {
               ))}
             </dl>
             <p className="text-caption text-text-muted">
-              {t('sponsorPage.figuresNote', {
-                date: formatDate(period.fromDay, locale),
-              })}
+              {/* Without a start date on the row there is no date to print:
+                  the window's own floor is not a fact about this sponsor. */}
+              {sponsor.startsOn
+                ? t('sponsorPage.figuresNote', { date: formatDate(period.fromDay, locale) })
+                : t('sponsorPage.figuresNoteOpen')}
             </p>
           </section>
         )}
@@ -197,18 +204,17 @@ export default async function SponsorPage({ params }: { params: PageParams }) {
               {t('sponsorPage.campaignsTitle')}
             </h2>
             <ul className="divide-y divide-line">
-              {campaigns.map(({ campaign, events, participants, participantsSuppressed }) => {
+              {campaigns.map(({ campaign, totals, fewParticipants }) => {
                 const phase = campaignPhase(campaign.status, campaign.window, now);
-                const facts = [
-                  events !== null && events > 0
-                    ? t('sponsorPage.campaignActions', { count: events })
-                    : null,
-                  participantsSuppressed
-                    ? t('sponsorPage.campaignFewParticipants')
-                    : participants > 0
-                      ? t('sponsorPage.campaignParticipants', { count: participants })
-                      : null,
-                ].filter((fact): fact is string => fact !== null);
+                // Points and people together, or neither: see SponsorCampaign.
+                const facts = totals
+                  ? [
+                      t('sponsorPage.campaignPoints', { count: totals.score }),
+                      t('sponsorPage.campaignParticipants', { count: totals.participants }),
+                    ]
+                  : fewParticipants
+                    ? [t('sponsorPage.campaignFewParticipants')]
+                    : [];
                 return (
                   <li key={campaign.id} className="space-y-1 py-4 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-baseline gap-2">
@@ -279,7 +285,9 @@ export default async function SponsorPage({ params }: { params: PageParams }) {
           </p>
         )}
 
-        <p className="border-t border-line pt-6 text-caption text-text-muted">{t('disclosure')}</p>
+        <p className="border-t border-line pt-6 text-caption text-text-muted">
+          {t('sponsorPage.disclosure')}
+        </p>
       </main>
     </AppShell>
   );

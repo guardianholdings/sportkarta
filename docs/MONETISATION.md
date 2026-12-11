@@ -495,8 +495,11 @@ the support is attached to — campaigns, adopted facilities — and figures fro
 the `SPONSOR_REPORT` catalogue (`lib/src/reports/sponsor.ts`): activity at what
 the sponsor supports, never an audience. There is still no impression or click
 counter; a count of people below 5 is withheld; an adoption is credited only
-for the days it was in force. It is the page a sponsor links to from their own
-site, and the same figures feed the printed sponsor report.
+for the days it was in force; and a facility is «проверено на място» only for
+a contribution made within 250 m of it, never for a desk edit. It is the page
+a sponsor links to from their own site, and the same figures feed the printed
+sponsor report. It is not in the sitemap: it is found through `/partnyori` and
+the front page, and disappears with them.
 
 **Tests**: i18n parity picks the new namespaces up automatically; e2e crawl
 covers the new footer-linked pages automatically; add a unit test on the

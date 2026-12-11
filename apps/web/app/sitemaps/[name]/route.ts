@@ -1,5 +1,3 @@
-import { getDb } from '@sportkarta/db';
-
 import {
   sitemapCities,
   sitemapCitySports,
@@ -8,7 +6,6 @@ import {
 } from '@/lib/places';
 import { clubsEnabled } from '@/lib/clubs/access';
 import { publicClubDirectory } from '@/lib/clubs/public';
-import { sponsorPageSlugs } from '@/lib/partners';
 import { STATIC_SITEMAP_PATHS } from '@/lib/sitemap-static';
 import { renderUrlset, XML_HEADERS, type UrlEntry } from '@/lib/sitemap-xml';
 
@@ -54,21 +51,13 @@ async function entriesFor(name: string): Promise<UrlEntry[] | null> {
         ...clubs.map((club) => ({ path: `/klub/${club.slug}` })),
       ];
     }
-    case 'static.xml': {
+    case 'static.xml':
       // No lastmod. These entries used to be stamped with the moment the file
       // was generated, i.e. "changed today" on every hourly rebuild for a
       // privacy policy last edited months ago. A crawler that catches a date
       // lying stops trusting dates from the whole host — including the true
       // ones on the 6,000 facility entries, which is where they matter.
-      //
-      // A sponsor's own page (/partnyori/[slug]) rides here beside /partnyori:
-      // there are a handful at most, and only the ones that render today.
-      const sponsors = await sponsorPageSlugs(getDb());
-      return [
-        ...STATIC_SITEMAP_PATHS.map((path) => ({ path })),
-        ...sponsors.map((slug) => ({ path: `/partnyori/${slug}` })),
-      ];
-    }
+      return STATIC_SITEMAP_PATHS.map((path) => ({ path }));
     default:
       return null;
   }

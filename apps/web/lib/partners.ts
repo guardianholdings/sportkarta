@@ -182,6 +182,21 @@ export const PARTNER_RENDERABLE = sql`
   AND (p.ends_on IS NULL OR p.ends_on >= ${SOFIA_TODAY})
 `;
 
+/**
+ * THE TWO SPONSOR TIERS, written once: «Генерален спонсор» and «Спонсор». They
+ * are who may sponsor a campaign, who has a page of their own, who carries a
+ * «спонсор от» mark and who a sponsor report can be about. A supporter bought a
+ * listing, an institution is never invoiced, an advertiser bought a slot.
+ */
+export const SPONSOR_TIERS = ['headline', 'category'] as const satisfies readonly PartnerTier[];
+
+export function isSponsorTier(tier: PartnerTier): boolean {
+  return (SPONSOR_TIERS as readonly PartnerTier[]).includes(tier);
+}
+
+/** The same pair for a statement: `tier IN ${SPONSOR_TIERS_SQL}`. Constants, not input. */
+const SPONSOR_TIERS_SQL = sql`('headline', 'category')`;
+
 const TIER_RANK = sql`array_position(ARRAY['headline','category','supporter','institutional','advertiser'], tier)`;
 
 /**
@@ -242,7 +257,7 @@ export async function sponsorCandidates(
 ): Promise<{ id: number; nameBg: string; nameEn: string | null }[]> {
   const result = await db.execute(sql`
     SELECT id, name_bg, name_en FROM partners
-     WHERE tier IN ('headline', 'category')
+     WHERE tier IN ${SPONSOR_TIERS_SQL}
      ORDER BY sort_order, name_bg
   `);
   return result.rows.map((row) => ({
@@ -286,7 +301,7 @@ export async function campaignSponsor(
 export async function publicSponsor(db: SqlRunner, slug: string): Promise<PartnerRow | null> {
   const result = await db.execute(sql`
     SELECT ${COLUMNS} FROM partners p
-     WHERE p.slug = ${slug} AND ${PARTNER_RENDERABLE} AND p.tier IN ('headline', 'category')
+     WHERE p.slug = ${slug} AND ${PARTNER_RENDERABLE} AND p.tier IN ${SPONSOR_TIERS_SQL}
   `);
   const row = result.rows[0];
   return row ? toPartner(row) : null;
@@ -294,21 +309,7 @@ export async function publicSponsor(db: SqlRunner, slug: string): Promise<Partne
 
 /** Whether a listed partner has a public page of their own. */
 export function hasSponsorPage(partner: Pick<PartnerRow, 'tier'>): boolean {
-  return partner.tier === 'headline' || partner.tier === 'category';
-}
-
-/**
- * The slugs whose sponsor page exists today, for the sitemap — the same two
- * conditions `publicSponsor` answers by, so the sitemap never lists a page
- * that would be a 404 when it was written.
- */
-export async function sponsorPageSlugs(db: SqlRunner): Promise<string[]> {
-  const result = await db.execute(sql`
-    SELECT p.slug FROM partners p
-     WHERE ${PARTNER_RENDERABLE} AND p.tier IN ('headline', 'category')
-     ORDER BY p.slug
-  `);
-  return result.rows.map((row) => String(row.slug));
+  return isSponsorTier(partner.tier);
 }
 
 export async function partnerBySlug(db: SqlRunner, slug: string): Promise<PartnerRow | null> {
@@ -390,7 +391,7 @@ export const FOUNDING_SPONSOR_LAST_YEAR = 2027;
 export function sponsorSince(
   partner: Pick<PartnerRow, 'tier' | 'startsOn'>,
 ): { year: number; founding: boolean } | null {
-  if (partner.tier !== 'headline' && partner.tier !== 'category') return null;
+  if (!isSponsorTier(partner.tier)) return null;
   if (!partner.startsOn) return null;
   const year = Number(partner.startsOn.slice(0, 4));
   if (!Number.isInteger(year)) return null;

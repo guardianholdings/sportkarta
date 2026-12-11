@@ -8,6 +8,7 @@ import {
   runReport,
   sql,
   type CampaignRow,
+  type CampaignTotals,
 } from '@sportkarta/db';
 import { cityDisplayName } from '@sportkarta/lib/cities';
 import {
@@ -20,7 +21,7 @@ import {
   type ReportData,
 } from '@sportkarta/lib/reports';
 
-import type { PartnerRow } from '@/lib/partners';
+import { PARTNER_RENDERABLE, type PartnerRow } from '@/lib/partners';
 
 /**
  * What a sponsor's support is attached to, for their public page and for the
@@ -67,9 +68,8 @@ export async function sponsorReportData(
 
 export interface SponsorFigure {
   id: string;
-  value: number;
-  /** A count of people below the disclosure floor: shown as "under 5". */
-  suppressed: boolean;
+  /** Null when withheld: a count of people below the disclosure floor. */
+  value: number | null;
 }
 
 /**
@@ -78,45 +78,64 @@ export interface SponsorFigure {
  * A zero is left off the page, and that is an editorial choice about a page
  * that says what a sponsorship has done so far — the printed report keeps every
  * row, zeros included, because there an absent row would read as "not
- * measured". A person-derived count below the floor is kept, marked suppressed.
+ * measured". A person-derived count below the floor keeps its place on the page
+ * and LOSES ITS VALUE here, so the number cannot reach a template, a client
+ * component or a log by way of this list.
  */
 export function publicFigures(data: ReportData): SponsorFigure[] {
   const values = new Map(data.metrics.map((metric) => [metric.metricId, metric.value]));
   return allMetrics(SPONSOR_REPORT).flatMap(({ metric }) => {
     const value = values.get(metric.id) ?? null;
     if (value === null || value === 0) return [];
-    return [{ id: metric.id, value, suppressed: isSuppressed(SPONSOR_REPORT, metric, value) }];
+    return [{ id: metric.id, value: isSuppressed(SPONSOR_REPORT, metric, value) ? null : value }];
   });
 }
 
 export interface SponsorCampaign {
   campaign: CampaignRow;
-  /** Qualifying actions so far; null once the campaign is closed. */
-  events: number | null;
-  /** Members who scored. Zero when `participantsSuppressed`. */
-  participants: number;
-  participantsSuppressed: boolean;
+  /**
+   * Campaign points and the members behind them — or null when fewer than
+   * MIN_DISCLOSED members scored. BOTH are withheld together: with one kind of
+   * action in the rules, the points of three people are their attendance count.
+   */
+  totals: CampaignTotals | null;
+  /** Somebody scored, but too few to say how many. */
+  fewParticipants: boolean;
 }
 
-/** The campaigns this sponsor's name is on, newest first, with their totals. */
-export async function sponsorCampaigns(partnerId: number): Promise<SponsorCampaign[]> {
+/**
+ * The campaigns this sponsor's name is on, newest first, with their totals.
+ *
+ * Takes the row `publicSponsor` answered with, so the caller has already been
+ * through the renderability rule. The partner is filtered in SQL, and the
+ * totals run ONE AT A TIME: each is an aggregate over the points ledger, the
+ * page is public and uncached, and the pool it shares has ten connections.
+ */
+export async function sponsorCampaigns(
+  sponsor: Pick<PartnerRow, 'id'>,
+): Promise<SponsorCampaign[]> {
   const db = getDb();
-  const mine = (await listCampaigns(db, { statuses: ['published', 'closed'] })).filter(
-    (campaign) => campaign.partnerId === partnerId,
-  );
-  return Promise.all(
-    mine.map(async (campaign) => {
-      const totals = await campaignTotals(db, campaign);
-      // The same floor as every public count of people (MIN_DISCLOSED).
-      const suppressed = totals.participants > 0 && totals.participants < MIN_DISCLOSED;
-      return {
-        campaign,
-        events: totals.events,
-        participants: suppressed ? 0 : totals.participants,
-        participantsSuppressed: suppressed,
-      };
-    }),
-  );
+  const mine = await listCampaigns(db, {
+    statuses: ['published', 'closed'],
+    partnerId: sponsor.id,
+  });
+  const result: SponsorCampaign[] = [];
+  for (const campaign of mine) {
+    result.push({ campaign, ...disclosedTotals(await campaignTotals(db, campaign)) });
+  }
+  return result;
+}
+
+/** What of a campaign's totals a public page may print. See SponsorCampaign. */
+export function disclosedTotals(
+  totals: CampaignTotals,
+): Pick<SponsorCampaign, 'totals' | 'fewParticipants'> {
+  // The same floor as every public count of people (MIN_DISCLOSED).
+  const few = totals.participants > 0 && totals.participants < MIN_DISCLOSED;
+  return {
+    totals: few || totals.participants === 0 ? null : totals,
+    fewParticipants: few,
+  };
 }
 
 export interface AdoptedFacility {
@@ -132,11 +151,15 @@ const SOFIA_TODAY = sql`(now() AT TIME ZONE 'Europe/Sofia')::date`;
 /**
  * The facilities this sponsor has adopted TODAY — the ones whose own pages
  * carry the «С подкрепата на» block right now — and how many there are in all.
- * The public map's visibility rule is embedded: a facility the map would not
- * show is not listed for a sponsor either.
+ *
+ * Two rules are in the statement, as on the facility page itself
+ * (lib/facility-sponsors.ts): the public map's visibility rule, so a facility
+ * the map would not show is not listed for a sponsor either, and the partner
+ * renderability rule, so a hidden or lapsed sponsor has no adoptions to list
+ * whoever calls this.
  */
 export async function adoptedFacilities(
-  partnerId: number,
+  sponsor: Pick<PartnerRow, 'id'>,
   locale: string,
   limit = 24,
 ): Promise<{ rows: AdoptedFacility[]; total: number }> {
@@ -145,9 +168,11 @@ export async function adoptedFacilities(
            m.name_bg AS municipality_bg, m.name_en AS municipality_en,
            count(*) OVER ()::int AS total
       FROM facility_sponsorships fs
+      JOIN partners p ON p.id = fs.partner_id
       JOIN facilities f ON f.id = fs.facility_id
       LEFT JOIN municipalities m ON m.id = f.municipality_id
-     WHERE fs.partner_id = ${partnerId}
+     WHERE fs.partner_id = ${sponsor.id}
+       AND ${PARTNER_RENDERABLE}
        AND fs.starts_on <= ${SOFIA_TODAY}
        AND fs.ends_on >= ${SOFIA_TODAY}
        AND ${publicFacilityVisible}

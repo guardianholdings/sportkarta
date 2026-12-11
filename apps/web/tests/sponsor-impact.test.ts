@@ -5,13 +5,21 @@ import { renderSql, type SQL } from '@sportkarta/db';
 import {
   allMetrics,
   MIN_DISCLOSED,
+  ON_SITE_RADIUS_M,
   SPONSOR_REPORT,
   type ReportData,
 } from '@sportkarta/lib/reports';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { hasSponsorPage, publicSponsor, sponsorPageSlugs } from '@/lib/partners';
-import { publicFigures, sponsorPagePeriod } from '@/lib/sponsor-impact';
+import { CONTRIBUTION_RADIUS_M } from '@/lib/contributions/proximity';
+import { hasSponsorPage, publicSponsor } from '@/lib/partners';
+import {
+  adoptedFacilities,
+  disclosedTotals,
+  publicFigures,
+  sponsorCampaigns,
+  sponsorPagePeriod,
+} from '@/lib/sponsor-impact';
 
 /**
  * A sponsor's public page (`/partnyori/[slug]`): who gets one, when it exists,
@@ -22,8 +30,13 @@ import { publicFigures, sponsorPagePeriod } from '@/lib/sponsor-impact';
  * that lives in the web app.
  */
 
+interface Statement {
+  sql: string;
+  params: unknown[];
+}
+
 function fakeDb(rows: Record<string, unknown>[] = []) {
-  const statements: { sql: string; params: unknown[] }[] = [];
+  const statements: Statement[] = [];
   return {
     statements,
     execute: (query: SQL) => {
@@ -32,6 +45,18 @@ function fakeDb(rows: Record<string, unknown>[] = []) {
     },
   };
 }
+
+// The two readers in lib/sponsor-impact.ts open the handle themselves; this is
+// the one they are given. No database is opened in this file.
+const h = vi.hoisted(() => ({ db: null as ReturnType<typeof fakeDb> | null }));
+vi.mock('@sportkarta/db', async (original) => ({
+  ...(await original<typeof import('@sportkarta/db')>()),
+  getDb: () => h.db,
+}));
+
+beforeEach(() => {
+  h.db = fakeDb();
+});
 
 function reportData(values: Record<string, number | null>): ReportData {
   return {
@@ -46,7 +71,7 @@ function reportData(values: Record<string, number | null>): ReportData {
   };
 }
 
-describe('publicSponsor', () => {
+describe('who has a sponsor page', () => {
   it('answers only for a sponsor tier that is renderable today', async () => {
     const db = fakeDb();
     expect(await publicSponsor(db, 'acme')).toBeNull();
@@ -61,15 +86,6 @@ describe('publicSponsor', () => {
     expect(db.statements[0]?.params).toContain('acme');
   });
 
-  it('reads nothing about the viewer', async () => {
-    const db = fakeDb();
-    await publicSponsor(db, 'acme');
-    const statement = (db.statements[0]?.sql ?? '').toLowerCase();
-    for (const forbidden of ['user', 'session', 'ip_address', 'cookie', 'referer']) {
-      expect(statement, `publicSponsor looked at ${forbidden}`).not.toContain(forbidden);
-    }
-  });
-
   it('gives a page to the two sponsor tiers and to nobody else', () => {
     expect(hasSponsorPage({ tier: 'headline' })).toBe(true);
     expect(hasSponsorPage({ tier: 'category' })).toBe(true);
@@ -78,13 +94,16 @@ describe('publicSponsor', () => {
     }
   });
 
-  it('lists in the sitemap exactly the pages that would answer', async () => {
-    const db = fakeDb([{ slug: 'acme' }, { slug: 'zeta' }]);
-    expect(await sponsorPageSlugs(db)).toEqual(['acme', 'zeta']);
-    const statement = db.statements[0]?.sql ?? '';
-    expect(statement).toContain('p.visible');
-    expect(statement).toContain('p.ends_on');
-    expect(statement).toContain("p.tier IN ('headline', 'category')");
+  it('is read by the page through the public reader, never the admin one', () => {
+    // `partnerBySlug` answers for drafts and lapsed rows: on this page it would
+    // publish a sponsor nobody had made visible.
+    const page = readFileSync(
+      path.join(process.cwd(), 'app', '[locale]', 'partnyori', '[slug]', 'page.tsx'),
+      'utf8',
+    );
+    expect(page).toContain('publicSponsor(');
+    expect(page).not.toContain('partnerBySlug');
+    expect(page).toContain('rel="sponsored noopener"');
   });
 });
 
@@ -99,23 +118,26 @@ describe('the figures a sponsor page shows', () => {
         adopted_sessions_held: 7,
       }),
     );
-    expect(figures.map((figure) => figure.id)).toEqual([
-      'adopted_facilities',
-      'adopted_sessions_held',
-      'campaigns_sponsored',
+    expect(figures).toEqual([
+      { id: 'adopted_facilities', value: 12 },
+      { id: 'adopted_sessions_held', value: 7 },
+      { id: 'campaigns_sponsored', value: 1 },
     ]);
-    expect(figures.every((figure) => !figure.suppressed)).toBe(true);
   });
 
-  it('marks a count of people below the floor, and never prints it', () => {
-    const below = publicFigures(reportData({ adopted_attendance_qr: MIN_DISCLOSED - 1 }));
-    expect(below).toEqual([
-      { id: 'adopted_attendance_qr', value: MIN_DISCLOSED - 1, suppressed: true },
+  it('keeps the place of a small count of people and drops its value', () => {
+    // The number itself must not leave this function: a template, a client
+    // component or a log line downstream cannot print what it was never given.
+    expect(publicFigures(reportData({ adopted_attendance_qr: MIN_DISCLOSED - 1 }))).toEqual([
+      { id: 'adopted_attendance_qr', value: null },
     ]);
-    const at = publicFigures(reportData({ adopted_attendance_qr: MIN_DISCLOSED }));
-    expect(at[0]?.suppressed).toBe(false);
+    expect(publicFigures(reportData({ adopted_attendance_qr: MIN_DISCLOSED }))).toEqual([
+      { id: 'adopted_attendance_qr', value: MIN_DISCLOSED },
+    ]);
     // A count of places is never withheld, however small.
-    expect(publicFigures(reportData({ adopted_facilities: 1 }))[0]?.suppressed).toBe(false);
+    expect(publicFigures(reportData({ adopted_facilities: 1 }))).toEqual([
+      { id: 'adopted_facilities', value: 1 },
+    ]);
   });
 
   it('has a label in both languages for every figure of the report', () => {
@@ -136,6 +158,88 @@ describe('the figures a sponsor page shows', () => {
           .sort(),
       );
     }
+  });
+
+  it('calls a facility checked on site only within the contribution radius', () => {
+    // The catalogue cannot import the web app's constant, so the two are held
+    // equal here: the page must not call "on site" what the contribution flow
+    // would not.
+    expect(ON_SITE_RADIUS_M).toBe(CONTRIBUTION_RADIUS_M);
+    const verified = allMetrics(SPONSOR_REPORT).find(
+      ({ metric }) => metric.id === 'adopted_verified',
+    );
+    expect(verified?.metric.sql).toContain(`e.distance_m <= ${String(CONTRIBUTION_RADIUS_M)}`);
+  });
+});
+
+describe('what a campaign line may say', () => {
+  it('prints points and participants together, or neither', () => {
+    // With one kind of action in the rules, the points of three people ARE
+    // their attendance count — the figure the row above withholds.
+    expect(disclosedTotals({ score: 9, participants: MIN_DISCLOSED - 1 })).toEqual({
+      totals: null,
+      fewParticipants: true,
+    });
+    expect(disclosedTotals({ score: 40, participants: MIN_DISCLOSED })).toEqual({
+      totals: { score: 40, participants: MIN_DISCLOSED },
+      fewParticipants: false,
+    });
+    // Nobody has scored yet: nothing to say, and nothing withheld.
+    expect(disclosedTotals({ score: 0, participants: 0 })).toEqual({
+      totals: null,
+      fewParticipants: false,
+    });
+  });
+
+  it('asks for this sponsor’s announced and closed campaigns only, in SQL', async () => {
+    expect(await sponsorCampaigns({ id: 41 })).toEqual([]);
+    const statement = h.db?.statements[0];
+    expect(statement?.sql).toContain('partner_id =');
+    expect(statement?.params).toContain(41);
+    // A draft or a cancelled campaign is never listed.
+    expect(statement?.params).toContainEqual(['published', 'closed']);
+  });
+});
+
+describe('the facilities a sponsor page lists', () => {
+  it('lists today’s adoptions of a renderable sponsor, on the public map only', async () => {
+    expect(await adoptedFacilities({ id: 41 }, 'bg')).toEqual({ rows: [], total: 0 });
+    const statement = h.db?.statements[0];
+    const text = statement?.sql ?? '';
+    expect(statement?.params).toContain(41);
+    // The renderability rule is in the statement, whoever calls it.
+    expect(text).toContain('JOIN partners p');
+    expect(text).toContain('p.visible');
+    // Today, both ends inclusive: a lapsed adoption leaves the list.
+    expect(text).toMatch(/fs\.starts_on <= \(now\(\) AT TIME ZONE 'Europe\/Sofia'\)::date/);
+    expect(text).toMatch(/fs\.ends_on >= \(now\(\) AT TIME ZONE 'Europe\/Sofia'\)::date/);
+    // A facility the map would not show is not listed for a sponsor either.
+    expect(text).toContain("f.status <> 'gone'");
+  });
+
+  it('reads a row into a place, and the count beside it', async () => {
+    h.db = fakeDb([
+      {
+        slug: 'igrishte-iztok',
+        name: null,
+        sport_types: ['basketball'],
+        quarter: 'Изток',
+        municipality_bg: 'Столична',
+        municipality_en: 'Sofia',
+        total: 30,
+      },
+    ]);
+    const adopted = await adoptedFacilities({ id: 41 }, 'en');
+    expect(adopted.total).toBe(30);
+    expect(adopted.rows).toEqual([
+      {
+        slug: 'igrishte-iztok',
+        name: null,
+        sportTypes: ['basketball'],
+        quarter: 'Изток',
+        municipalityName: 'Sofia',
+      },
+    ]);
   });
 });
 

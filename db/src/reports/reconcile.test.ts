@@ -357,12 +357,56 @@ describe.skipIf(!url)('report figures against the real database', () => {
       expect(values.get('adopted_condition_reports'), 'adopted_condition_reports').toBe(0);
       expect(values.get('campaigns_sponsored'), 'campaigns_sponsored').toBe(0);
 
-      // Move the first adoption's start back over the 14th and the edit counts.
+      // WHAT COUNTS AS CHECKED ON SITE. One step at a time, so each rule can
+      // fail on its own.
+      const member = await client.query<{ actor: string }>(
+        `SELECT actor FROM facility_edits WHERE facility_id = $1 AND actor IS NOT NULL LIMIT 1`,
+        [first.id],
+      );
+      const actor = member.rows[0]?.actor;
+      if (!actor) throw new Error('fixture member not found');
+      const edit = async (
+        facilityId: string,
+        field: string,
+        at: string,
+        distanceM: number | null,
+      ): Promise<void> => {
+        await client.query(
+          `INSERT INTO facility_edits (facility_id, actor, source, field, new_value, created_at, distance_m)
+           VALUES ($1, $2, 'crowd', $3, 'true'::jsonb, $4, $5)`,
+          [facilityId, actor, field, at, distanceM],
+        );
+      };
+      const verified = async (): Promise<number | null | undefined> =>
+        (await valuesFor(sponsor)).get('adopted_verified');
+
+      // An edit with no position — an admin's desk edit, a moderation decision
+      // — inside the adoption, and one made four kilometres away.
+      await edit(first.id, 'status', '2025-09-20T10:00:00Z', null);
+      await edit(first.id, 'verified', '2025-09-21T10:00:00Z', 4000);
+      expect(await verified(), 'desk and remote edits').toBe(0);
+
+      // The second adoption runs 1–15 September ON THE SOFIA CALENDAR (UTC+3 in
+      // September). 21:30Z on the 15th is already the 16th there: after it.
+      await edit(second.id, 'verified', '2025-09-15T21:30:00Z', 40);
+      expect(await verified(), 'the night after the last day').toBe(0);
+      // 21:30Z on 31 August is 00:30 on 1 September in Sofia: the first day.
+      await edit(second.id, 'verified', '2025-08-31T21:30:00Z', 40);
+      expect(await verified(), 'the first half hour of the first day').toBe(1);
+
+      // A correction made at the facility is an on-site check too, whatever
+      // field it changed; and the figure counts facilities, not checks.
+      await edit(first.id, 'lighting', '2025-09-22T10:00:00Z', 250);
+      await edit(first.id, 'verified', '2025-09-23T10:00:00Z', 12);
+      expect(await verified(), 'two checks at one facility').toBe(2);
+
+      // The fixture's own verification on the 14th carries no position, so
+      // moving the adoption back over it changes nothing.
       await client.query(
         `UPDATE facility_sponsorships SET starts_on = '2025-09-01' WHERE id = $1`,
         [adoption.rows[0]?.id],
       );
-      expect((await valuesFor(sponsor)).get('adopted_verified'), 'adopted_verified').toBe(1);
+      expect(await verified(), 'a check with no position').toBe(2);
 
       // Another partner, and no partner at all, are credited with none of it.
       for (const other of [bystander, null]) {

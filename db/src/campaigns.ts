@@ -138,17 +138,23 @@ export async function campaignById(db: SqlRunner, id: string): Promise<CampaignR
 export interface ListCampaignsOptions {
   /** Omit to list everything (the admin view). */
   statuses?: CampaignStatus[];
+  /** Only the campaigns this partner sponsors (`campaigns_partner_idx`). */
+  partnerId?: number;
 }
 
 export async function listCampaigns(
   db: SqlRunner,
   options: ListCampaignsOptions = {},
 ): Promise<CampaignRow[]> {
-  const statusFilter = options.statuses?.length
-    ? sql` WHERE status = ANY(${sql.param(options.statuses)}::campaign_status[])`
-    : sql``;
+  const conditions = [
+    options.statuses?.length
+      ? sql`status = ANY(${sql.param(options.statuses)}::campaign_status[])`
+      : null,
+    options.partnerId === undefined ? null : sql`partner_id = ${options.partnerId}`,
+  ].filter((condition): condition is SQL => condition !== null);
+  const where = conditions.length ? sql` WHERE ${sql.join(conditions, sql` AND `)}` : sql``;
   const result = await db.execute(sql`
-    SELECT ${CAMPAIGN_COLUMNS} FROM campaigns${statusFilter}
+    SELECT ${CAMPAIGN_COLUMNS} FROM campaigns${where}
     ORDER BY starts_on DESC, created_at DESC
   `);
   return result.rows.map(toCampaign);
@@ -546,34 +552,41 @@ export async function campaignStanding(
 }
 
 export interface CampaignTotals {
-  /** Points of everyone who scored, the per-day cap applied. */
+  /** Campaign points, the per-day cap applied. */
   score: number;
-  /**
-   * Qualifying actions behind those points. Null once the campaign is closed:
-   * the frozen results keep scores and member counts, not events.
-   */
-  events: number | null;
-  /** Members who scored. Person-derived: a caller showing it publicly k-suppresses. */
+  /** Members behind those points. Person-derived: a public caller k-suppresses. */
   participants: number;
 }
 
 /**
- * A campaign's totals over EVERYONE who scored — no names, no rows.
+ * A campaign's totals — no names, no rows — and THE SAME NUMBER BEFORE AND
+ * AFTER THE CLOSE.
  *
- * Scoring counts everyone and only display is gated, so this is the honest
- * size of a campaign: the public board's rows would undercount it by every
- * member who has not published a passport.
+ * AN INDIVIDUAL BOARD totals everyone who scored. Scoring counts everyone and
+ * only display is gated, so this is the honest size of the campaign: the public
+ * board's rows would undercount it by every member who has not published a
+ * passport, and a sum names nobody.
+ *
+ * A CITY BOARD totals only the municipalities that clear the k-anonymity floor
+ * — the rows the board prints and the close-out freezes. A total over everyone
+ * would let a reader subtract the printed municipalities and recover the
+ * withheld remainder ("one person's score wearing a city's name"), and it would
+ * drop on the day the campaign closed.
  *
  * A CLOSED campaign answers from `campaign_results`, the numbers that were
  * frozen and published; recomputing them live could disagree with the results
- * page after an erasure. For a city board those rows are the municipalities
- * that cleared the k-anonymity floor, so the total is of what was published.
+ * page after an erasure.
  */
 export async function campaignTotals(
   db: SqlRunner,
   campaign: CampaignRow,
   options: StandingsOptions = {},
 ): Promise<CampaignTotals> {
+  const read = (row: Record<string, unknown> | undefined): CampaignTotals => ({
+    score: Number(row?.score ?? 0),
+    participants: Number(row?.participants ?? 0),
+  });
+
   if (campaign.status === 'closed') {
     const frozen = await db.execute(sql`
       SELECT coalesce(sum(r.score), 0)::int AS score,
@@ -581,27 +594,30 @@ export async function campaignTotals(
       FROM campaign_results r
       WHERE r.campaign_id = ${campaign.id}::uuid
     `);
-    const row = frozen.rows[0] ?? {};
-    return {
-      score: Number(row.score ?? 0),
-      events: null,
-      participants: Number(row.participants ?? 0),
-    };
+    return read(frozen.rows[0]);
   }
 
   const totals = memberTotals(campaign, options.timeZone ?? SOFIA_TZ);
+  if (campaign.leaderboardType === 'city') {
+    const live = await db.execute(sql`
+      SELECT coalesce(sum(agg.score), 0)::int AS score,
+             coalesce(sum(agg.member_count), 0)::int AS participants
+      FROM (
+        SELECT sum(t.score)::int AS score, count(*)::int AS member_count
+        FROM (${totals}) t
+        WHERE t.municipality_id IS NOT NULL
+        GROUP BY t.municipality_id
+        HAVING count(*) >= ${CITY_BOARD_MIN_MEMBERS}
+      ) agg
+    `);
+    return read(live.rows[0]);
+  }
+
   const live = await db.execute(sql`
-    SELECT coalesce(sum(t.score), 0)::int AS score,
-           coalesce(sum(t.events), 0)::int AS events,
-           count(*)::int AS participants
+    SELECT coalesce(sum(t.score), 0)::int AS score, count(*)::int AS participants
     FROM (${totals}) t
   `);
-  const row = live.rows[0] ?? {};
-  return {
-    score: Number(row.score ?? 0),
-    events: Number(row.events ?? 0),
-    participants: Number(row.participants ?? 0),
-  };
+  return read(live.rows[0]);
 }
 
 export interface CloseReport {

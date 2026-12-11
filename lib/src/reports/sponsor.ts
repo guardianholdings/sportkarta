@@ -37,6 +37,26 @@ import type { ReportDefinition } from './schema.js';
 /** The sponsor's adoptions, over facilities the public map shows. Aliases: fs, f. */
 const ADOPTED_BY_PARTNER = `fs.partner_id = :partner::bigint AND ${PUBLIC_FACILITY_PREDICATE}`;
 
+/**
+ * How near a contribution must have been made to count as made AT the facility.
+ *
+ * The same 250 m the contribution flow and the QR geofence use
+ * (CONTRIBUTION_RADIUS_M in apps/web/lib/contributions/proximity.ts, which this
+ * package cannot import; apps/web/tests/sponsor-impact.test.ts holds the two
+ * equal). `facility_edits.distance_m` is what the member's device reported:
+ * evidence, not proof, and the definition printed beside the figure says so. A
+ * row with no distance — an admin's desk edit, a moderation decision, a revert —
+ * is not an on-site check and a NULL fails the comparison.
+ */
+export const ON_SITE_RADIUS_M = 250;
+
+/**
+ * A game counts as held only once it has started. The page's window runs
+ * through today, so without this a game later this evening would be reported as
+ * played, and the number would drop if it were then cancelled. Alias: o.
+ */
+const ALREADY_STARTED = 'o.starts_at <= now()';
+
 /** An instant falls on a day the adoption it is credited to was in force. */
 function duringAdoption(column: string): string {
   return `(${column} AT TIME ZONE 'Europe/Sofia')::date BETWEEN fs.starts_on AND fs.ends_on`;
@@ -85,7 +105,7 @@ export const SPONSOR_REPORT: ReportDefinition = {
           id: 'adopted_verified',
           labelBg: 'Осиновени съоръжения с проверка на място',
           definitionBg:
-            'Различни осиновени съоръжения, за които в периода, докато осиновяването е в сила, е вписана проверка от регистриран доброволец. Броят се съоръженията, а не проверките.',
+            'Различни осиновени съоръжения, за които в периода, докато осиновяването е в сила, регистриран доброволец е вписал проверка, поправка или сигнал от не повече от 250 м от съоръжението, по местоположението, съобщено от устройството му. Редакции без местоположение, включително тези на администратор, не се броят. Броят се съоръженията, а не проверките.',
           unit: 'count',
           additive: true,
           personDerived: false,
@@ -98,6 +118,7 @@ export const SPONSOR_REPORT: ReportDefinition = {
               AND e.created_at >= :from AND e.created_at < :to
               AND e.actor IS NOT NULL
               AND e.source = 'crowd'
+              AND e.distance_m <= ${String(ON_SITE_RADIUS_M)}
               AND ${duringAdoption('e.created_at')}
           `,
         },
@@ -123,7 +144,7 @@ export const SPONSOR_REPORT: ReportDefinition = {
           id: 'adopted_sessions_held',
           labelBg: 'Проведени игри на осиновените съоръжения',
           definitionBg:
-            'Игри на осиновено съоръжение с начален час в периода и в ден, в който осиновяването е в сила. Отменените игри се изключват — те не са проведени.',
+            'Игри на осиновено съоръжение с начален час в периода и в ден, в който осиновяването е в сила. Отменените игри се изключват — те не са проведени, а игра, която още не е започнала, не се брои.',
           unit: 'count',
           additive: true,
           personDerived: false,
@@ -135,6 +156,7 @@ export const SPONSOR_REPORT: ReportDefinition = {
             JOIN facilities f ON f.id = fs.facility_id
             WHERE ${ADOPTED_BY_PARTNER}
               AND o.starts_at >= :from AND o.starts_at < :to
+              AND ${ALREADY_STARTED}
               AND o.status <> 'cancelled'
               AND ${duringAdoption('o.starts_at')}
           `,
@@ -156,6 +178,7 @@ export const SPONSOR_REPORT: ReportDefinition = {
             JOIN facilities f ON f.id = fs.facility_id
             WHERE ${ADOPTED_BY_PARTNER}
               AND o.starts_at >= :from AND o.starts_at < :to
+              AND ${ALREADY_STARTED}
               AND o.status <> 'cancelled'
               AND c.method = 'qr'
               AND ${duringAdoption('o.starts_at')}
