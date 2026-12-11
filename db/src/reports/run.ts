@@ -114,6 +114,9 @@ export async function runReport(
   scope: RunScope,
   municipalityNameBg: string | null,
   now: Date = new Date(),
+  // A reader that prints figures only (the sponsor's public page) leaves the
+  // table blocks out, rather than running their queries to throw the rows away.
+  options: { tables?: boolean } = {},
 ): Promise<ReportData> {
   const metrics = [];
   for (const { metric } of allMetrics(definition)) {
@@ -131,7 +134,7 @@ export async function runReport(
   }
 
   const tables = [];
-  for (const { table } of allTables(definition)) {
+  for (const { table } of options.tables === false ? [] : allTables(definition)) {
     const { text, order } = compile(table.sql, `${definition.id}.${table.id}`);
     const result = await client.query({ text, values: valuesFor(order, scope) });
     tables.push({ tableId: table.id, rows: result.rows });

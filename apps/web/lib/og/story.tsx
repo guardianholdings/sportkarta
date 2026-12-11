@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 
-import { ogFonts } from './fonts';
+import { assertNoSponsorOnPrivateImage, SPONSORED_IMAGE_HEADERS } from './card';
+import { OG_DISPLAY, OG_MONO, OG_SANS, ogFonts } from './fonts';
 import { ogImageCache, ogImageKey } from './image-cache';
 import { OG_PALETTE } from './palette';
 
@@ -74,6 +75,13 @@ export interface StoryCardInput {
   /** The line that makes a story recruit rather than only announce. */
   callToAction?: string | null;
   /**
+   * «С подкрепата на X», whole and already localised. Public stories only —
+   * the same rule, and the same refusal, as on the card (lib/og/card.tsx).
+   */
+  supportedBy?: string | null;
+  /** A story of a thing that can have a sponsor: served for an hour, not a year. */
+  sponsorable?: boolean;
+  /**
    * OSM/Protomaps credit. REQUIRED on any story naming a mapped place — the
    * attribution rule covers every map view and export, and a facility story is
    * an export of map data.
@@ -95,6 +103,9 @@ export interface StoryCardInput {
 export function renderStoryCard(input: StoryCardInput): ImageResponse {
   const accent = input.accent ?? OG_PALETTE.brand;
   const stats = (input.stats ?? []).slice(0, 3);
+  assertNoSponsorOnPrivateImage(input);
+  const headers =
+    input.headers ?? (input.sponsorable || input.supportedBy ? SPONSORED_IMAGE_HEADERS : undefined);
 
   return new ImageResponse(
     <div
@@ -104,7 +115,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
         display: 'flex',
         flexDirection: 'column',
         background: OG_PALETTE.paper,
-        fontFamily: 'Golos Text',
+        fontFamily: OG_SANS,
       }}
     >
       {/* A full-bleed accent band at the very top: the one graphic constant
@@ -129,7 +140,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
             <div
               style={{
                 display: 'flex',
-                fontFamily: 'JetBrains Mono',
+                fontFamily: OG_MONO,
                 fontSize: 34,
                 letterSpacing: '5px',
                 color: OG_PALETTE.textMuted,
@@ -146,7 +157,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
             <div
               style={{
                 display: 'flex',
-                fontFamily: 'JetBrains Mono',
+                fontFamily: OG_MONO,
                 fontSize: 260,
                 lineHeight: 1,
                 color: accent,
@@ -177,7 +188,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
               // (the display face) runs ~25% wider than a text sans, so the
               // sizes drop accordingly (76→64, 116→96) to keep the same
               // char-per-line budget inside the unchanged clip boxes.
-              fontFamily: 'Unbounded',
+              fontFamily: OG_DISPLAY,
               fontSize: input.hero ? 64 : 96,
               fontWeight: 700,
               lineHeight: 1.2,
@@ -200,6 +211,11 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
                 fontSize: input.hero ? 40 : 48,
                 color: OG_PALETTE.inkSoft,
                 marginTop: '24px',
+                // Six lines, then clip: a blurb may be 2000 characters, and an
+                // unclipped one runs down into the footer block.
+                lineHeight: 1.3,
+                maxHeight: `${String(Math.ceil(6 * (input.hero ? 40 : 48) * 1.3))}px`,
+                overflow: 'hidden',
               }}
             >
               {input.subtitle}
@@ -221,7 +237,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
                 <div
                   style={{
                     display: 'flex',
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: OG_MONO,
                     fontSize: 66,
                     color: OG_PALETTE.ink,
                   }}
@@ -237,6 +253,24 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
         ) : null}
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {input.supportedBy ? (
+            <div
+              style={{
+                display: 'block',
+                fontSize: 32,
+                fontWeight: 600,
+                color: OG_PALETTE.ink,
+                marginBottom: '16px',
+                // One line of the 888px column, cut with an ellipsis.
+                maxWidth: '888px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {input.supportedBy}
+            </div>
+          ) : null}
           {input.callToAction ? (
             <div
               style={{
@@ -259,7 +293,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
                 // 30px + nowrap: „Повече от просто спорт" in Unbounded 800
                 // measures ~495px here and must share the row with the
                 // attribution without ever wrapping to two lines.
-                fontFamily: 'Unbounded',
+                fontFamily: OG_DISPLAY,
                 fontSize: 30,
                 fontWeight: 800,
                 whiteSpace: 'nowrap',
@@ -280,7 +314,7 @@ export function renderStoryCard(input: StoryCardInput): ImageResponse {
     {
       ...STORY_SIZE,
       fonts: ogFonts(),
-      ...(input.headers ? { headers: input.headers } : {}),
+      ...(headers ? { headers } : {}),
     },
   );
 }

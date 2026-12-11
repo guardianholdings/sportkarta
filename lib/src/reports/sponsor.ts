@@ -71,11 +71,28 @@ function overlapsPeriod(startsOn: string, endsOn: string): string {
   return `${startsOn} < (:to::timestamptz AT TIME ZONE 'Europe/Sofia')::date AND ${endsOn} >= (:from::timestamptz AT TIME ZONE 'Europe/Sofia')::date`;
 }
 
+/**
+ * The package names as the document prints them. Bulgarian in any UI locale,
+ * like every other word of a report (schema.ts): the same names the site shows
+ * for the two sponsor tiers. A partner of another tier has no sponsor report.
+ */
+export const SPONSOR_TIER_LABEL_BG = {
+  headline: 'Генерален спонсор',
+  category: 'Спонсор',
+} as const;
+
+export type SponsorTier = keyof typeof SPONSOR_TIER_LABEL_BG;
+
+/** A civil date the way a Bulgarian document writes it. */
+function printedDay(column: string): string {
+  return `to_char(${column}, 'DD.MM.YYYY')`;
+}
+
 export const SPONSOR_REPORT: ReportDefinition = {
   id: 'sponsor',
   titleBg: 'Отчет за спонсор',
   preambleBg:
-    'Показатели за подкрепата на един спонсор през посочения период: съоръженията, които е осиновил, и кампаниите, които подкрепя. Дейността на едно съоръжение се брои само за дните, в които осиновяването му е било в сила. Документът съдържа само броеве — в него няма имена и редове за отделни лица, а брой хора под 5 не се показва. Всяко число е придружено от заявката, с която е получено (раздел „Методология“), така че да може да бъде проверено независимо.',
+    'Показатели за подкрепата на един спонсор през посочения период: съоръженията, които е осиновил, и кампаниите, които подкрепя. Дейността на едно съоръжение се брои само за дните, в които осиновяването му е било в сила. Документът съдържа броеве и два списъка — на осиновените съоръжения и на кампаниите; в него няма имена и редове за отделни лица, а брой хора под 5 не се показва. Всяко изчислено число и всеки списък са придружени от заявката, с която са получени (раздел „Методология“), така че да могат да бъдат проверени независимо. Таблицата с посещенията на страниците се попълва на ръка от статистиката на сайта и не е част от методологията.',
   // Read by a company and, on the sponsor's page, by anyone.
   suppressSmallCounts: true,
   // One sponsor, the whole country: there is no municipal variant to add up.
@@ -185,6 +202,30 @@ export const SPONSOR_REPORT: ReportDefinition = {
           `,
         },
       ],
+      tables: [
+        {
+          id: 'adoption_list',
+          titleBg: 'Осиновявания през периода',
+          definitionBg:
+            'Осиновяванията на спонсора, чийто срок се застъпва с периода, всяко със срока си. Показват се само съоръжения, които са видими на публичната карта в деня на изготвяне на отчета. Съоръжение без име е посочено с адреса си в сайта.',
+          columnsBg: ['Съоръжение', 'Квартал', 'Община', 'От', 'До'],
+          columns: ['facility', 'quarter', 'municipality', 'starts_on', 'ends_on'],
+          personDerived: false,
+          sql: `
+            SELECT coalesce(f.name, f.slug) AS facility,
+                   f.quarter AS quarter,
+                   m.name_bg AS municipality,
+                   ${printedDay('fs.starts_on')} AS starts_on,
+                   ${printedDay('fs.ends_on')} AS ends_on
+            FROM facility_sponsorships fs
+            JOIN facilities f ON f.id = fs.facility_id
+            LEFT JOIN municipalities m ON m.id = f.municipality_id
+            WHERE ${ADOPTED_BY_PARTNER}
+              AND ${overlapsPeriod('fs.starts_on', 'fs.ends_on')}
+            ORDER BY m.name_bg, coalesce(f.name, f.slug), f.slug, fs.starts_on
+          `,
+        },
+      ],
     },
     {
       id: 'campaigns',
@@ -206,6 +247,49 @@ export const SPONSOR_REPORT: ReportDefinition = {
               AND ${overlapsPeriod('c.starts_on', 'c.ends_on')}
           `,
         },
+      ],
+      tables: [
+        {
+          id: 'campaign_list',
+          titleBg: 'Кампании през периода',
+          definitionBg:
+            'Обявени или приключени кампании с подкрепата на спонсора, чийто срок се застъпва с периода, всяка със срока си. Последният ден е включен.',
+          columnsBg: ['Кампания', 'От', 'До'],
+          columns: ['title', 'starts_on', 'ends_on'],
+          personDerived: false,
+          sql: `
+            SELECT c.title_bg AS title,
+                   ${printedDay('c.starts_on')} AS starts_on,
+                   ${printedDay('c.ends_on')} AS ends_on
+            FROM campaigns c
+            WHERE c.partner_id = :partner::bigint
+              AND c.status IN ('published', 'closed')
+              AND ${overlapsPeriod('c.starts_on', 'c.ends_on')}
+            ORDER BY c.starts_on, c.title_bg
+          `,
+        },
+      ],
+    },
+  ],
+  // The one part of the document that is not computed here. Nothing on the
+  // platform counts who saw a logo, so the only audience figure a sponsor can
+  // be given is how often the PAGES carrying their name were opened — whole
+  // pages, from the site's own statistics, typed in by the operator.
+  manualTables: [
+    {
+      id: 'page_totals',
+      titleBg: 'Посещения на страниците с името на спонсора',
+      noteBg:
+        'Попълва се на ръка от статистиката на сайта — само за страниците, на които името на спонсора е стояло, и само за дните от периода, в които е стояло там. Ред за страница, на която името не е стояло, остава празен. Числата са посещения на цялата страница, а не показвания или кликвания върху логото — такива платформата не брои. Полетата могат да се попълнят на екрана преди печат; при презареждане написаното се губи.',
+      columnsBg: ['Страница', 'Посещения', 'Дни (от – до)', 'Източник'],
+      // No row for the sponsor's own page: it is reached almost only through
+      // the sponsor's card, so its visit total would be a click count on that
+      // card in all but name — the one thing the note says is never counted.
+      rowsBg: [
+        'Начална страница',
+        'Страница „Партньори“',
+        'Страници на подкрепените кампании',
+        'Страници на осиновените съоръжения',
       ],
     },
   ],
