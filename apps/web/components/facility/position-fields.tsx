@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -62,7 +62,10 @@ export function usePosition(
   const { askOnMount = false } = options;
   const latRef = useRef<HTMLInputElement>(null);
   const lonRef = useRef<HTMLInputElement>(null);
-  const [phase, setPhase] = useState<PositionPhase>('idle');
+  // A form mounted by a tap asks in its first effect, before anything is
+  // painted, so it starts out asking: the notice's first height is then one
+  // the visitor really saw, which is the height useHeldHeight holds on to.
+  const [phase, setPhase] = useState<PositionPhase>(askOnMount ? 'asking' : 'idle');
   const controller = useRef<PositionController | null>(null);
   // Read at fix time, so a caller's inline callback never re-creates the
   // controller (and never re-asks the browser).
@@ -171,6 +174,63 @@ export function showsRequestButton(phase: PositionPhase): boolean {
 }
 
 /**
+ * Whether the notice has to keep the height the member has seen. Exported for
+ * the tests.
+ *
+ * WHY. The notice sits ABOVE the fields and its phases differ in height: on a
+ * 390 px phone the idle box with its button is 171 px, the line after a fix
+ * 81 px. A member who has already allowed location gets that fix with no tap,
+ * whenever the phone answers, and the form then jumped 90 px up under their
+ * finger: a tap meant for «лошо» ticked a tag further down or opened the photo
+ * picker. Found 2026-12-11 through the e2e suite, whose pointer aims before it
+ * clicks, as a thumb does.
+ *
+ * THE RULE. Once the notice is on screen, or the member has scrolled past it,
+ * it never gets shorter, so nothing below it moves. Only while it is still
+ * below the screen, where nothing in view can move, does it take each phase's
+ * own height. It may always GROW: a longer message needs the room.
+ */
+export function holdsNoticeHeight(top: number, viewportHeight: number): boolean {
+  return top < viewportHeight;
+}
+
+/**
+ * Applies holdsNoticeHeight on every phase change, before the browser paints.
+ * The `min-height` goes on the element itself: no render depends on it, and
+ * React never writes this element's style.
+ */
+function useHeldHeight(phase: PositionPhase): React.RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    // Hold FIRST, then look. The page must never be laid out with the new,
+    // shorter notice unheld, not even for one measurement: whatever reads
+    // positions before the next frame (a test's pointer does) takes the last
+    // layout the browser computed for the real one.
+    if (shown.current !== null) element.style.minHeight = `${String(shown.current)}px`;
+    const { top } = element.getBoundingClientRect();
+    if (shown.current !== null && holdsNoticeHeight(top, window.innerHeight)) {
+      element.setAttribute('data-held', '');
+    } else {
+      element.style.minHeight = '';
+      element.removeAttribute('data-held');
+    }
+    shown.current = element.getBoundingClientRect().height;
+  }, [phase]);
+  return ref;
+}
+
+/**
+ * After a fix the notice is one plain line. While that line is holding the
+ * height of the box it replaced, it keeps the box too: the member sees the card
+ * they were looking at with new words in it, not a line with a hole under it.
+ */
+const HELD_BOX =
+  'data-[held]:rounded-md data-[held]:border data-[held]:border-line data-[held]:bg-paper-sunk data-[held]:p-3';
+
+/**
  * The status line. Deliberately states the CONSEQUENCE rather than the mechanism
  * — "this will wait for review" is what the contributor needs to decide whether
  * to walk over, and it is also the honest thing to say before they spend effort
@@ -189,6 +249,7 @@ export function PositionNotice({
   labels: PositionLabels;
   onRequest: () => void;
 }) {
+  const held = useHeldHeight(phase);
   const warning = WARNING_PHASES.has(phase);
   const message = {
     idle: labels.idle,
@@ -204,13 +265,13 @@ export function PositionNotice({
   // another element is not announced, so only its classes and text change.
   const box =
     phase === 'granted'
-      ? ''
+      ? HELD_BOX
       : warning
         ? 'rounded-md border border-warning-border bg-warning-bg p-3'
         : 'rounded-md border border-line bg-paper-sunk p-3';
 
   return (
-    <div className={`flex flex-col items-start gap-2 ${box}`}>
+    <div ref={held} className={`flex flex-col items-start gap-2 ${box}`}>
       <p
         aria-live="polite"
         className={warning ? 'text-caption text-warning' : 'text-caption text-text-muted'}

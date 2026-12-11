@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { POINTS_BY_EVENT } from '@sportkarta/lib/points';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { config } from 'dotenv';
 import { createTranslator } from 'next-intl';
 import pg from 'pg';
@@ -61,8 +61,34 @@ const PIXEL_JPEG = Buffer.from(
  * both the verify and the condition form, each with its own fix.
  */
 async function waitForPosition(page: Page, submit: RegExp): Promise<void> {
-  const form = page.locator('form').filter({ has: page.getByRole('button', { name: submit }) });
-  await expect(form.getByText(bg.Contribute.locationGranted)).toBeVisible();
+  await expect(formWith(page, submit).getByText(bg.Contribute.locationGranted)).toBeVisible();
+}
+
+/** One of the page's forms, told apart by its submit button. */
+function formWith(page: Page, submit: RegExp): Locator {
+  return page.locator('form').filter({ has: page.getByRole('button', { name: submit }) });
+}
+
+/** The condition form's submit button. */
+const SEND_CONDITION = /^(изпрати|send)$/i;
+
+/**
+ * Tick a state or a tag the way a member does: on its label.
+ *
+ * The input is sr-only, a clipped 1 px box under a styled span, and this suite
+ * used to `check({ force: true })` it: a click sent to where the input had
+ * been measured a moment before, with none of Playwright's own checks. When
+ * the form moved in between, the click landed further down, on a tag or on the
+ * photo field, and the test needed its retry in 5 of 25 CI runs up to
+ * 2026-12-11 (the form moved because the position notice above it lost 90 px
+ * as the fix arrived; position-fields.tsx now holds that height).
+ *
+ * A label has a real box. Playwright waits for it to stand still, checks what
+ * the pointer really hits at the moment of the click, and `check()` then
+ * confirms that the input behind the label took the tick.
+ */
+async function tick(form: Locator, label: RegExp): Promise<void> {
+  await form.locator('label').filter({ hasText: label }).check();
 }
 
 test.describe('authenticated contributions', () => {
@@ -259,11 +285,8 @@ test.describe('authenticated contributions', () => {
 
     await page.context().setGeolocation({ longitude: 23.3501, latitude: 42.7001 });
     await page.goto(`/obekt/${facility?.slug ?? ''}`);
-    // State/tag controls are label-wrapped sr-only inputs with a styled proxy
-    // span, so the real user clicks the label — `force` checks the hidden input
-    // directly instead of the span that intercepts the pointer.
-    await page.getByRole('radio', { name: /^(лошо|poor)$/i }).check({ force: true });
-    await page.getByRole('checkbox', { name: /замърсено|litter/i }).check({ force: true });
+    await tick(formWith(page, SEND_CONDITION), /^(лошо|poor)$/i);
+    await tick(formWith(page, SEND_CONDITION), /замърсено|litter/i);
     await waitForPosition(page, /^(изпрати|send)$/i);
     await page.getByRole('button', { name: /^(изпрати|send)$/i }).click();
     await expect(page.getByRole('status')).toBeVisible();
@@ -283,7 +306,7 @@ test.describe('authenticated contributions', () => {
 
     // Report again the same day: recorded again, but paid only once.
     await page.reload();
-    await page.getByRole('radio', { name: /^(добро|good)$/i }).check({ force: true });
+    await tick(formWith(page, SEND_CONDITION), /^(добро|good)$/i);
     await waitForPosition(page, /^(изпрати|send)$/i);
     await page.getByRole('button', { name: /^(изпрати|send)$/i }).click();
     await expect(page.getByRole('status')).toBeVisible();
@@ -297,6 +320,58 @@ test.describe('authenticated contributions', () => {
       facility?.id,
     ]);
     expect(awards.length).toBe(1);
+  });
+
+  test('the form stands still when the position arrives', async ({ page }, testInfo) => {
+    await signIn(page, contributorEmail(testInfo), /\/profil/);
+    const facility = (
+      await query<{ slug: string }>(
+        `INSERT INTO facilities (geom, name, sport_types, access, status, source, slug)
+         VALUES (ST_SetSRID(ST_MakePoint(23.3551, 42.7051), 4326), 'E2E за неподвижна форма',
+                 '{football}', 'free', 'active', 'crowd', $1)
+         RETURNING slug`,
+        [`e2e-still-${Date.now()}`],
+      )
+    )[0];
+
+    // A phone answers when its GPS does, often seconds after the page is up.
+    // Here the answer waits for the test, so it comes while the member is
+    // already at the form.
+    await page.addInitScript(() => {
+      const geolocation = navigator.geolocation;
+      const answer = geolocation.getCurrentPosition.bind(geolocation);
+      const released = new Promise<void>((resolve) => {
+        (window as unknown as { releasePosition: () => void }).releasePosition = resolve;
+      });
+      geolocation.getCurrentPosition = (...args) => {
+        void released.then(() => {
+          answer(...args);
+        });
+      };
+    });
+    await page.context().setGeolocation({ longitude: 23.3551, latitude: 42.7051 });
+    await page.goto(`/obekt/${facility?.slug ?? ''}`);
+
+    const form = formWith(page, SEND_CONDITION);
+    // Location is already allowed, so both forms on the page (verify above,
+    // condition below) ask by themselves and now wait.
+    await expect(page.getByText(bg.Contribute.locating)).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const poor = form.locator('label').filter({ hasText: /^(лошо|poor)$/i });
+    await poor.scrollIntoViewIfNeeded();
+    const before = await poor.boundingBox();
+
+    await page.evaluate(() => {
+      (window as unknown as { releasePosition: () => void }).releasePosition();
+    });
+    await expect(page.getByText(bg.Contribute.locationGranted)).toHaveCount(2);
+
+    // Both notices above this label have new words, and the label is where
+    // the member last saw it. Unheld, it moved 70 px on this screen; the two
+    // pixels of slack are for nothing but rounding.
+    const after = await poor.boundingBox();
+    if (!before || !after) throw new Error('the «лошо» label has no box');
+    expect(Math.abs(after.y - before.y)).toBeLessThan(2);
   });
 
   test('points show up on the passport', async ({ page }, testInfo) => {
