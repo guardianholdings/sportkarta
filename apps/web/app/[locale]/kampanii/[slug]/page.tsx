@@ -1,16 +1,20 @@
 import { campaignBySlug, campaignStanding, getDb, publicStandings } from '@sportkarta/db';
 import { campaignPhase, daysRemaining } from '@sportkarta/lib/campaigns';
+import { buildShare } from '@sportkarta/lib/share';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { CampaignSponsor } from '@/components/campaigns/campaign-sponsor';
 import { CampaignStandings } from '@/components/campaigns/campaign-standings';
+import { ShareSheet } from '@/components/share/share-sheet';
 import { Link } from '@/i18n/navigation';
 import { getCurrentUser } from '@/lib/auth-session';
 import { localizedText } from '@/lib/campaigns';
 import { takesVav } from '@/lib/grammar';
 import { cityDisplayName, loadCityCatalog } from '@/lib/places';
+import { siteUrl } from '@/lib/seo';
+import { shareSheetStrings } from '@/lib/share/sheet-strings';
 import { AppShell } from '@/components/shell/app-shell';
 import { campaignWindowLabel } from '@/lib/campaign-window';
 
@@ -62,7 +66,10 @@ export async function generateMetadata({ params }: { params: PageParams }): Prom
 export default async function CampaignPage({ params }: { params: PageParams }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations('Campaign');
+  const [t, tShareSheet] = await Promise.all([
+    getTranslations('Campaign'),
+    getTranslations('ShareSheet'),
+  ]);
 
   const campaign = await campaignBySlug(getDb(), slug);
   if (!campaign || campaign.status === 'draft' || campaign.status === 'cancelled') notFound();
@@ -142,6 +149,24 @@ export default async function CampaignPage({ params }: { params: PageParams }) {
           is the deal: the sponsor provides the prize and is acknowledged for it.
           Renders nothing for an unsponsored campaign or a lapsed sponsor. */}
         <CampaignSponsor partnerId={campaign.partnerId} />
+
+        {/* While there is still something to join: «включи се» for a campaign
+            that is over is a dead invitation (the game page's own rule). The
+            link's preview and the story image name the sponsor, when there is
+            one, through the public image routes. */}
+        {(phase === 'upcoming' || phase === 'running') && (
+          <ShareSheet
+            payload={buildShare({
+              kind: 'campaign',
+              locale,
+              origin: siteUrl(),
+              page: `/kampanii/${campaign.slug}`,
+              ref: campaign.slug,
+              text: tShareSheet('textCampaign', { title }),
+            })}
+            strings={await shareSheetStrings('campaign')}
+          />
+        )}
 
         <section className="space-y-3">
           <h2 className="text-h4 font-bold text-ink">{t('howToScore')}</h2>

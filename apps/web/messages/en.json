@@ -3517,6 +3517,7 @@
   "Og": {
     "wordmark": "POPS",
     "attribution": "© OpenStreetMap · Protomaps",
+    "supportedBy": "Supported by {name}",
     "facility": {
       "unnamed": "Sports facility"
     },

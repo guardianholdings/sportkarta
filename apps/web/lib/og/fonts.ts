@@ -62,31 +62,54 @@ export interface OgFont {
 export function ogFonts(): OgFont[] {
   if (cached) return cached;
   const read = (file: string): Buffer => readFileSync(join(FONT_DIR, file));
-  // Two buffers per family+weight: satori resolves glyphs per-run across the
-  // whole list, so the cyrillic subset shapes Bulgarian and the latin subset
-  // shapes "POPS", digits and units — without the latin file those fell back
-  // to the vendored Latin-only Noto Sans, i.e. the EN wordmark was never
-  // actually Unbounded. Cyrillic first, mirroring app/fonts.css.
+  // THE LATIN SUBSETS HAVE THEIR OWN FAMILY NAMES. Satori keeps ONE file per
+  // family and weight, so two files registered as «Golos Text» 400 meant the
+  // second (Latin) was never used: «POPS», digits, „pops.bg“ and every name in
+  // Latin letters fell through to @vercel/og's dynamic loader, which FETCHES
+  // Noto Sans from fonts.googleapis.com at render time with the missing letters
+  // in the request, and prints them in the log when the fetch fails. On a
+  // member's own card those letters are a display name. Under separate names
+  // the renderer finds the glyphs in the list it was given and asks nobody
+  // (tests/og-no-network.test.ts). Use the stacks below, never a bare family.
   cached = [
     { name: 'Golos Text', data: read(OG_FONT_FILES.golos400), weight: 400, style: 'normal' },
-    { name: 'Golos Text', data: read(OG_FONT_FILES.golos400latin), weight: 400, style: 'normal' },
     { name: 'Golos Text', data: read(OG_FONT_FILES.golos600), weight: 600, style: 'normal' },
-    { name: 'Golos Text', data: read(OG_FONT_FILES.golos600latin), weight: 600, style: 'normal' },
     { name: 'Unbounded', data: read(OG_FONT_FILES.unbounded700), weight: 700, style: 'normal' },
+    { name: 'Unbounded', data: read(OG_FONT_FILES.unbounded800), weight: 800, style: 'normal' },
+    { name: 'JetBrains Mono', data: read(OG_FONT_FILES.mono500), weight: 500, style: 'normal' },
     {
-      name: 'Unbounded',
+      name: 'Golos Text Latin',
+      data: read(OG_FONT_FILES.golos400latin),
+      weight: 400,
+      style: 'normal',
+    },
+    {
+      name: 'Golos Text Latin',
+      data: read(OG_FONT_FILES.golos600latin),
+      weight: 600,
+      style: 'normal',
+    },
+    {
+      name: 'Unbounded Latin',
       data: read(OG_FONT_FILES.unbounded700latin),
       weight: 700,
       style: 'normal',
     },
-    { name: 'Unbounded', data: read(OG_FONT_FILES.unbounded800), weight: 800, style: 'normal' },
     {
-      name: 'Unbounded',
+      name: 'Unbounded Latin',
       data: read(OG_FONT_FILES.unbounded800latin),
       weight: 800,
       style: 'normal',
     },
-    { name: 'JetBrains Mono', data: read(OG_FONT_FILES.mono500), weight: 500, style: 'normal' },
   ];
   return cached;
 }
+
+/**
+ * The font stacks every share image uses: the Cyrillic subset first, then the
+ * Latin one. There is no Latin subset of the mono face in the bundle, so its
+ * digits and Latin letters are drawn in the text face — bundled, like the rest.
+ */
+export const OG_SANS = 'Golos Text, Golos Text Latin';
+export const OG_DISPLAY = 'Unbounded, Unbounded Latin';
+export const OG_MONO = 'JetBrains Mono, Golos Text Latin';

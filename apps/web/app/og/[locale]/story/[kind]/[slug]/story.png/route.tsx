@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { municipalityDisplayName } from '@/lib/area-name';
 import { OG_PALETTE } from '@/lib/og/palette';
+import { campaignSponsorName } from '@/lib/og/sponsor-line';
 import { cachedStoryCard } from '@/lib/og/story';
 import { OG_MISSING } from '@/lib/og/card';
 import { getFacilityBySlug } from '@/lib/public-data';
@@ -140,6 +141,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
   if (!campaign) return new Response('Not found', { status: 404 });
   const title = lang === 'en' ? (campaign.titleEn ?? campaign.titleBg) : campaign.titleBg;
   const blurb = lang === 'en' ? campaign.blurbEn : campaign.blurbBg;
+  const sponsor = await campaignSponsorName(campaign.partnerId, lang);
   return cachedStoryCard({
     eyebrow: tStory('campaign.eyebrow'),
     // A campaign's hero is its NAME rather than a number: there is no single
@@ -149,6 +151,8 @@ export async function GET(_request: Request, { params }: { params: Params }) {
     // joined, and an invented one would be the Wrapped-2024 failure.
     title: title || OG_MISSING,
     subtitle: blurb ?? null,
+    supportedBy: sponsor ? tOg('supportedBy', { name: sponsor }) : null,
+    sponsorable: true,
     wordmark,
     callToAction,
     // No map data on a campaign story, so no attribution line.
